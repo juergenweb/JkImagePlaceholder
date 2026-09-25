@@ -1,0 +1,7 @@
+# CSS file for the font preview - created automatically by the module
+assets/jkimageplaceholderfont.css
+
+# development (unit tests)
+/vendor/
+/composer.lock
+/.phpunit.cache/

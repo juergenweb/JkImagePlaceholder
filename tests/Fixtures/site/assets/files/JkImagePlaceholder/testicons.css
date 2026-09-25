@@ -1,0 +1,6 @@
+@font-face { font-family: 'testicons'; src: url('testicons.ttf'); }
+.ti-camera::before { content: "\e001"; }
+.ti-user::before { content: "\e002"; }
+.ti-home::before { content: "\e003"; }
+/* this icon is not part of the font file and must not be shown in the icon picker */
+.ti-missing::before { content: "\e0ff"; }

@@ -1,0 +1,5 @@
+@font-face { font-family: 'Package'; src: url('../webfonts/pkg-solid-900.ttf'); }
+.pkg-camera {
+  --fa: "\e101"; }
+.pkg-house {
+  --fa: "\e102"; }

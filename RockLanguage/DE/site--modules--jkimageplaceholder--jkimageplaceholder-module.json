@@ -1,0 +1,345 @@
+{
+    "file": "site/modules/JkImagePlaceholder/JkImagePlaceholder.module",
+    "textdomain": "site--modules--jkimageplaceholder--jkimageplaceholder-module",
+    "translations": {
+        "73b55db9e9afa147772c9e8eef4cff76": {
+            "text": "Platzhalter Bild"
+        },
+        "738a9d2549446eface2eafb898d72afc": {
+            "text": "CSS-Datei für die TrueType-Schriftarten wurde aufgrund von Änderungen neu erstellt."
+        },
+        "28787a93d20bb34d73a3bad82698d721": {
+            "text": "Die folgende Schriftart wurde hochgeladen und in der Datenbank gespeichert: %s"
+        },
+        "f89277c5dc84cb4f6c4fc3c8377f3f1c": {
+            "text": "Die Schriftart %s kann nicht gelöscht werden, da sie als Standardschriftart festgelegt wurde."
+        },
+        "6a4aff04ddb61443415d1ce10e2798af": {
+            "text": "Die folgenden Schriftarten wurden gelöscht: %s"
+        },
+        "cf49fe1fad83e181c73bab6268364ec6": {
+            "text": "Die Schriftart, welche sie ausgewählt haben, wurde nicht gefunden. Es wurde stattdessen die Schriftart \"FjallaOne-Regular\" als Standardschriftart ausgewählt."
+        },
+        "527f31c0c084eb65a5ddfa5c6b2103b0": {
+            "text": "Das gesamte Projekt wurde gescannt, und die folgenden neuen TrueType-Schriftarten wurden gefunden und zu den auswählbaren Schriftfamilien hinzugefügt: %s"
+        },
+        "61943132569b101fe76963d3d639e997": {
+            "text": "Das gesamte Projekt wurde gescannt, und die folgenden TrueType-Schriftarten sind nicht mehr vorhanden und wurden daher aus der Datenbank entfernt: %s"
+        },
+        "1a10ec65d69e5bb34a37cae64ef7e3a8": {
+            "text": "Das gesamte Projekt wurde gescannt, aber es wurden keine neuen TrueType-Schriftarten gefunden."
+        },
+        "d4bcd5f2f849b813a397fbf4cc96e6ba": {
+            "text": "Es sind nur gültige Hexadezimalwerte zulässig. Sie müssen mit # beginnen und dürfen nur aus 3 (Kurzschreibweise) oder 6 Buchstaben und Ziffern bestehen."
+        },
+        "bdb6793691c91c3ad160dcc48aa6658b": {
+            "text": "Die Schriftart %s existiert nicht! Bitte wählen Sie eine andere aus oder überprüfen Sie, ob eventuell Ihre Schreibweise falsch ist und diesen Fehler verursacht. Mögliche Schriftarten zur Auswahl sind: %s."
+        },
+        "b8dbeb4789e277f236296bc185dc689c": {
+            "text": "Wählen Sie das Eingabefeld für Farben"
+        },
+        "db02f7f47d24d71527ec875d9e525ff4": {
+            "text": "Bitte wählen Sie Ihren bevorzugten Eingabetyp für Farbeingabefelder aus."
+        },
+        "721afe168725c839b5b067ef66f5d56a": {
+            "text": "Globale Abmessungen"
+        },
+        "1e55835c23a9fbe6b0ba32c4825dcc15": {
+            "text": "Standard-Breite des Bildes"
+        },
+        "bdb837ab3637f8b5ee6a24a1440b179c": {
+            "text": "Standard-Höhe des Bildes"
+        },
+        "47eea923cc68f1117637af869aa1c2d9": {
+            "text": "Standardschriftgröße"
+        },
+        "bee1ead42274fbc5749b5a5c0d26f61e": {
+            "text": "Globales Styling"
+        },
+        "4696b65c37290f0554cbeeffca2326fb": {
+            "text": "Standard-Hintergrundfarbe"
+        },
+        "185ae51317ce5b09115fcabdd4880f28": {
+            "text": "Geben Sie eine Standardfarbe für den Bildhintergrund im Hexadezimalcode ein (zB #dddddd)."
+        },
+        "8d0b0231fd8d8410ed2663c86157a496": {
+            "text": "Keine Farbe/transparente Farbe bedeutet, dass das Bild einen transparenten Hintergrund hat."
+        },
+        "1ecaa454e875ae6173980d332ea28f59": {
+            "text": "Standardtextfarbe"
+        },
+        "b57d372edd579afabec2c065cf02d91a": {
+            "text": "Geben Sie eine Standardfarbe für den Text im Hexadezimalcode ein (zB #666666)."
+        },
+        "de42862feba4c859c142ec491ddcd502": {
+            "text": "Standard-Textschatten-Farbe"
+        },
+        "53a1cf29b14fe5bb4801f32bcce901b5": {
+            "text": "Geben Sie eine Standardfarbe für den Textschatten im Hexadezimalcode ein (zB #ddd)."
+        },
+        "4af2e2dc57b21540cb438ea2c8b8a650": {
+            "text": "Keine Farbe/transparente Farbe bedeutet, dass der Textschatten deaktiviert ist."
+        },
+        "e42c873f11caf6c3acbd7ea20d95b275": {
+            "text": "Standard-x-Offset für den Textschatten"
+        },
+        "7a09c3bc6d7314b69ec378ae6a4ca2bd": {
+            "text": "Standard-y-Offset für den Textschatten"
+        },
+        "398ec54d7f07125678e6815fa25bff95": {
+            "text": "Globaler Platzhalter-Text"
+        },
+        "bc0731535b3b1aefdd2bc87a70aa57a5": {
+            "text": "Geben Sie einen Standardtext für das Platzhalterbild ein (z. B. Leider kein Bild). Wenn Sie dieses Feld leer lassen, handelt es sich um ein Platzhalterbild ohne Textinformationen."
+        },
+        "6b975f448c26a1c2c05467e7c9144e1d": {
+            "text": "Dieser Text wird standardmäßig zu allen Platzhalterbildern hinzugefügt, es sei denn, Sie überschreiben oder deaktivieren ihn mit der Methode setText()."
+        },
+        "ddeaf0cd0674b3a5e323a0c7aaa89189": {
+            "text": "Globale CSS-Klasse"
+        },
+        "ad1e1d870cb3271de11747d1960954de": {
+            "text": "Geben Sie eine Standard-CSS-Klasse für das Platzhalterbild-Tag ein (z. B. Platzhalter)."
+        },
+        "f173209120e8237f6d4100e462766017": {
+            "text": "Globale Schriftart Einstellungen"
+        },
+        "f8c8ee64022cc4ac10eeb0928b830a2d": {
+            "text": "Projekt nach neuem TTF scannen"
+        },
+        "f8b0104e250bc32fe276306909c94ba0": {
+            "text": "Schriftdateien aktualisieren"
+        },
+        "bebcae77debc66b747e5cb3966312828": {
+            "text": "Klicken Sie auf die Schaltfläche, um einen vollständigen Projektscan zu starten und alle TrueType-Schriftarten zu aktualisieren."
+        },
+        "d7fa7312b08bd0c79713192d332c4a54": {
+            "text": "Neue Schriftarten werden der obigen TTF-Liste hinzugefügt und Schriftarten, die nicht mehr existieren, werden entfernt."
+        },
+        "98694b040e1e94ceac2de616cd9feace": {
+            "text": "Standardschriftfamilie"
+        },
+        "50caf1a13bb3ebabfa9ec6d3a8c7e7fa": {
+            "text": "Bitte wählen Sie die Standardschriftfamilie für den Platzhaltertext aus."
+        },
+        "92357072c3717e5c70960157bbd3bc5f": {
+            "text": "Die obige Liste enthält TrueType-Schriftart, die im gesamten Projekt gefunden wurden (nicht nur im Fonts-Ordner dieses Moduls)."
+        },
+        "522f8bf71fb78a537997ee48b20389cc": {
+            "text": "Laden Sie neue TrueType-Schriftart hoch"
+        },
+        "a59492dd1b060b4e466c5daf1b226a4d": {
+            "text": "Wählen Sie den TrueType-Schriftart für den Upload aus."
+        },
+        "11c547a2eb8f3843d800f8b00167754a": {
+            "text": "Benutzerdefinierte hochgeladene TrueType-Schriftart(en) löschen"
+        },
+        "b98dc33931b0a29c09d07ad6ae8395ce": {
+            "text": "Bitte wählen Sie die TrueType-Schriftarten aus, die gelöscht werden sollen."
+        },
+        "441eabcc2d304908d6e1ef35450a7114": {
+            "text": "Bitte beachten Sie: Um ein ungewolltes Löschen von Schriftarten zu verhindern, die von Vorlagen oder anderen Modulen verwendet werden, können nur Schriftarten zum Löschen ausgewählt werden, die mit diesem Modul hochgeladen wurden."
+        },
+        "52bea95c87777895cd186a65e2ad4ab0": {
+            "text": "Kann nicht gelöscht werden, da diese Schriftart in den globalen Schrifteinstellungen als Standardschriftart festgelegt ist"
+        },
+        "8152e92924892023d55b62a942636981": {
+            "text": "Kurzanleitung"
+        },
+        "5791d776c734fa1fe90543c7017d2b3c": {
+            "text": "Dies ist eine einfache Kurzanleitung zur Einbindung des Platzhalterbildmoduls in Ihre Vorlagen."
+        },
+        "89aae0b1803ace2a335ef73994f59b57": {
+            "text": "Einfachste Einbindung"
+        },
+        "88ae0eabf9e2b02572deca56e8081075": {
+            "text": "Fügen Sie diesen Code an der Stelle in ihrer Vorlage ein, wo das Platzhalterbild angezeigt werden soll."
+        },
+        "d8e33da80d85c262571eff6cc47f6308": {
+            "text": "In diesem Fall wird das Bild gemäß den globalen Einstellungen in der Modulkonfiguration dargestellt."
+        },
+        "96f0fab5bb4fa83b507380130becae16": {
+            "text": "Erweiterte Einbindung"
+        },
+        "41ecb04cba2fceed1f5ca9c86b475629": {
+            "text": "In den meisten Fällen ist es notwendig, das Platzhalterbild an Ihre Bedürfnisse anzupassen."
+        },
+        "36e1237b957fa2002d264c5fd031c547": {
+            "text": "="
+        },
+        "622baa6e16429d5d9e4d069af20085a2": {
+            "text": "Weitere Informationen finden Sie in der %s-Datei auf GitHub."
+        },
+        "14a090402ed65d146851df7aedbb67cf": {
+            "text": "Das Icon %s wurde nicht gefunden."
+        },
+        "ac266e41de5b441c24bd7913703a42a5": {
+            "text": "Die Icon-Position %s ist ungültig. Mögliche Werte sind: %s."
+        },
+        "767b78e9ca477b6af7afd7a9cb9d1548": {
+            "text": "Globale Icon-Einstellungen"
+        },
+        "b5fdde249ed0c379f02c3a5512d0e1b2": {
+            "text": "Standard-Icon"
+        },
+        "0b9eea6d4cb82d1c5f7ac85338082946": {
+            "text": "Geben Sie den Namen eines FontAwesome-4.7-Icons (z. B. user, camera, picture-o) oder dessen Unicode (z. B. f007) ein. Wenn Sie dieses Feld leer lassen, wird das Platzhalterbild ohne Icon erstellt."
+        },
+        "eb92515c0d58aa5b152d0cccc2a33121": {
+            "text": "Alle verfügbaren Icons finden Sie unter %s."
+        },
+        "54639c24130a53f93b08c5fb0d04e995": {
+            "text": "Position des Icons"
+        },
+        "63e022993e01a1344f76a1919fac5806": {
+            "text": "Über dem Text"
+        },
+        "6d9bdcdd159ebb2cf29ed3dc35c72767": {
+            "text": "Unter dem Text"
+        },
+        "2f4377d0122a5e8f961c36ad7a9cf82d": {
+            "text": "Links neben dem Text"
+        },
+        "d149ddc6086d14038506b20d16c9ddc7": {
+            "text": "Rechts neben dem Text"
+        },
+        "fc23ffe3bc715a46cc8b63071ded5fda": {
+            "text": "Icon-Größe"
+        },
+        "725139deba975ed536ec90bfaa8800a4": {
+            "text": "Abstand zwischen Icon und Text"
+        },
+        "534b7c706186028f1b4f51344bbca176": {
+            "text": "Icon-Farbe"
+        },
+        "03636b65b2aa3ffd6d48e43cd3ecfeeb": {
+            "text": "Keine Farbe bedeutet, dass die Textfarbe verwendet wird."
+        },
+        "5e6d0d9c9752d4fa455d733aa3638e81": {
+            "text": "Geben Sie den Namen des Icons (z. B. user, camera) oder dessen Unicode (z. B. f007) ein. Wenn Sie dieses Feld leer lassen, wird das Platzhalterbild ohne Icon erstellt."
+        },
+        "1b1643116b3bfc2dd77f97fe6d10c01a": {
+            "text": "Für die ausgewählte Icon-Schriftart wurden Namen für %d Icons gefunden."
+        },
+        "b255ea2fdf3203b6ce61d9b8198b8b73": {
+            "text": "Für die ausgewählte Icon-Schriftart wurden keine Icon-Namen gefunden. Bitte verwenden Sie den Unicode des Icons oder laden Sie die CSS-Datei der Icon-Schriftart hoch."
+        },
+        "33d59c973dae4ea8fa22befa1c962db3": {
+            "text": "Icon-Schriftart"
+        },
+        "83698454739c88b3bdb3b963edf1c10e": {
+            "text": "Wählen Sie die Schriftart für die Icons. Weitere Icon-Schriftarten (z. B. Bootstrap Icons, Material Icons, Remix Icon, Tabler Icons) können Sie unten als TrueType-Schriftart hochladen."
+        },
+        "83509fdab0f033b1087ed64a1b401d6a": {
+            "text": "Wenn Sie auch die CSS-Datei (oder die .codepoints-Datei) der Icon-Schriftart hochladen, können Sie statt des Unicodes die Namen der Icons verwenden."
+        },
+        "add88284595e7ecb575c880c414ddf1e": {
+            "text": "FontAwesome 4.7 (in ProcessWire enthalten)"
+        },
+        "bd47a2a36ddbc944fbd2e39ea0f1147a": {
+            "text": "Wählen Sie die TrueType-Schriftart für den Upload aus. Bei Icon-Schriftarten können Sie zusätzlich die CSS-Datei (oder die .codepoints-Datei) der Schriftart hochladen - damit können die Namen der Icons verwendet werden."
+        },
+        "102093a41da35c099c1dc0d4c6e5408d": {
+            "text": "Icons anzeigen"
+        },
+        "0d83b1abafc4fe34a1a5b8f1348e3904": {
+            "text": "Icons ausblenden"
+        },
+        "bd9b07abc35b5b0e3cf4aa7f40dd8cca": {
+            "text": "Icons suchen"
+        },
+        "60fe054830368ec4cc05e351c69a24ce": {
+            "text": "%1$d von %2$d Icons"
+        },
+        "3e884606f757e30831eb4a1134f8ab65": {
+            "text": "Es werden nur die ersten %d Icons angezeigt - bitte verwenden Sie die Suche."
+        },
+        "5ce118aeab98942774d5b958dea5d2ec": {
+            "text": "Keine Icons gefunden."
+        },
+        "2dda45f2e86fdc4e8a0d5728f8e69fc1": {
+            "text": "Die Icons konnten nicht geladen werden."
+        },
+        "9983381c21069a3d6e4432e0aaea0079": {
+            "text": "Suche löschen"
+        },
+        "0fd70f9cf325e152a56079d9491c55b0": {
+            "text": "Die folgenden Bilder wurden gelöscht: %s"
+        },
+        "895de08d991be9183fb38764252e5216": {
+            "text": "Der Icon-Typ %s ist ungültig. Mögliche Werte sind: %s."
+        },
+        "9702bcb310aac248c3d0d24f69f205c1": {
+            "text": "Das Bild %s existiert nicht oder ist kein unterstütztes Bild (PNG, WebP, GIF oder JPG)."
+        },
+        "82fe224f474ec5cca0cb1c9e89ddd2d5": {
+            "text": "Icon-Typ"
+        },
+        "fc9d858b338036835b3d549de93ff761": {
+            "text": "Wählen Sie, ob das Platzhalterbild ein Icon aus einer Icon-Schriftart, ein Bild (z. B. Ihr Logo) oder kein Icon enthalten soll."
+        },
+        "2372b454dd1f4081872c20c20443ff23": {
+            "text": "Kein Icon"
+        },
+        "ec5c492e33e076976f42ef46ca0cea89": {
+            "text": "Icon aus einer Icon-Schriftart"
+        },
+        "a0bb8b02af032c8d8fa0d2d5122f9214": {
+            "text": "Bild (z. B. Logo)"
+        },
+        "e729a762da148f117abe1f0f975dd174": {
+            "text": "Bilder werden nur eingefärbt, wenn dies unten aktiviert ist."
+        },
+        "f784d59ca8853c622c2a1003ee504444": {
+            "text": "Standardbild"
+        },
+        "f1ba4001d2b365c30fb1a38842678f7a": {
+            "text": "Wählen Sie das Bild für das Platzhalterbild aus oder laden Sie unten ein neues Bild hoch. Empfohlen sind Bilder mit transparentem Hintergrund (PNG, WebP)."
+        },
+        "8e19fdcbf81a545f2bc35fc4eda02613": {
+            "text": "Die Icon-Größe gilt für die längere Seite des Bildes. Für ein scharfes Ergebnis sollte das Bild mindestens so groß wie die Icon-Größe sein."
+        },
+        "5cb10e914d94d25fac0fc918fc0a2f93": {
+            "text": "Bild einfärben"
+        },
+        "89813c3098754d20f252ebce6a333f8a": {
+            "text": "Bild mit der Icon-Farbe einfärben"
+        },
+        "a1ff08857ab0063590942f489df8af45": {
+            "text": "Nur sinnvoll für einfarbige Bilder mit transparentem Hintergrund (z. B. ein schwarzes Logo). Alle sichtbaren Pixel erhalten die Icon-Farbe, die Transparenz bleibt erhalten."
+        },
+        "d5b846e0f39e6e296c0cd499fcef8ff4": {
+            "text": "Neues Bild hochladen"
+        },
+        "68af20201c106ca617c16a3e05d7e7ec": {
+            "text": "Unterstützte Formate: PNG, WebP, GIF und JPG."
+        },
+        "fdde132581215cab1850615070d02aec": {
+            "text": "Hochgeladene Bilder löschen"
+        },
+        "dba69604caa5855bcdf561ac59bf6396": {
+            "text": "Kann nicht gelöscht werden, da dieses Bild als Standardbild ausgewählt ist"
+        },
+        "3bb17aa00f3d4d9efe8fd058226e1a3b": {
+            "text": "Das Bild %s existiert nicht oder ist kein unterstütztes Bild (PNG, WebP oder GIF)."
+        },
+        "646e974d695bba45bda664f59be94aad": {
+            "text": "Unterstützte Formate: PNG, WebP und GIF (Formate mit Transparenz)."
+        },
+        "2dd8ee3d12f2a193fb085ebc50961aa1": {
+            "text": "Das hochgeladene Bild kann erst nach dem Speichern der Modulkonfiguration als Standardbild ausgewählt werden."
+        },
+        "65f2e531aa1fa0fa226e154b0b98ec95": {
+            "text": "Textfeld (Hexadezimalcode)"
+        },
+        "55931f4157578da6fff35ac4de904f09": {
+            "text": "Farbwähler des Browsers"
+        },
+        "8f5ab05fd8c2c760e2f59acdd8faf0e7": {
+            "text": "Eine Änderung wird nach dem Speichern der Modulkonfiguration sichtbar."
+        },
+        "510b5f98702fea67b19972e08bff8a99": {
+            "text": "Keine Farbe"
+        }
+    }
+}

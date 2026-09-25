@@ -17,14 +17,13 @@ use Exception;
 class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
 {
 
-    protected string $input_module_color_inputfield = 'InputfieldText';
-    protected string|int $input_width = '600';
-    protected string|int $input_height = '400';
-    protected string|int $input_font_size = '35';
+    protected int $input_width = 600;
+    protected int $input_height = 400;
+    protected int $input_font_size = 35;
     protected string $input_background_color = '#dddddd';
     protected string $input_shadow_color = '#ffffff';
-    protected string|int $input_x_offset = '2';
-    protected string|int $input_y_offset = '2';
+    protected int $input_x_offset = 2;
+    protected int $input_y_offset = 2;
     protected string $input_css_class = '';
     protected string $input_text_color = '#666666';
     protected string $input_font_family = '';
@@ -32,6 +31,52 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
     protected string $pathToFonts = ''; // the path to the font folder of the module
     protected string $pathToCustomFonts = ''; // the path to the custom font folder of the module
     protected string $altText = ''; // the alternative text for the alt attribute of the image tag
+    protected bool $textOverridden = false; // true if the text was set via setText() for the current image
+    protected ?string $overrideText = null; // the text set via setText() (null = no text)
+    protected string $input_icon = ''; // name (fe "user") or unicode (fe "f007") of the icon
+    protected int $input_icon_size = 80; // font size of the icon
+    protected string $input_icon_color = ''; // color of the icon (empty = text color)
+    protected string $input_icon_position = 'top'; // position of the icon relative to the text
+    protected int $input_icon_spacing = 20; // space between icon and text in px
+    protected string $input_icon_font = ''; // url of the icon font (empty = FontAwesome 4.7 of ProcessWire)
+    protected string $input_icon_type = 'none'; // type of the icon: none, font or image
+    protected string $input_icon_image = ''; // url of the default image for the icon (uploaded inside the module config)
+    protected int $input_icon_image_tint = 0; // 1 = colorize the image with the icon color
+    protected string $iconImagePath = ''; // absolute path of an image set via setIconImage() for the current image
+    protected static array $iconMaps = []; // cached icon names with their unicode for each icon font
+
+    protected const ICON_POSITIONS = ['top', 'bottom', 'left', 'right'];
+    protected const ICON_TYPES = ['none', 'font', 'image'];
+    protected const COLOR_INPUT_HTML5 = 'html5'; // value for the color picker of the browser (<input type="color">)
+    protected const ICON_IMAGE_EXTENSIONS = ['png', 'webp', 'gif']; // only formats that support transparency
+    protected const ICON_FONT_MIN_PUA_CHARS = 50; // min. number of private use characters of an icon font
+    protected const ICON_FONT_MIN_PUA_SHARE = 0.5; // min. share of private use characters of all characters of an icon font
+
+    // config properties with their types - used to cast values coming from the database or from POST
+    protected const INT_PROPERTIES = [
+        'input_width',
+        'input_height',
+        'input_font_size',
+        'input_x_offset',
+        'input_y_offset',
+        'input_icon_size',
+        'input_icon_spacing',
+        'input_icon_image_tint'
+    ];
+    protected const STRING_PROPERTIES = [
+        'input_background_color',
+        'input_shadow_color',
+        'input_css_class',
+        'input_text_color',
+        'input_font_family',
+        'input_icon',
+        'input_icon_color',
+        'input_icon_position',
+        'input_icon_font',
+        'input_icon_type',
+        'input_icon_image'
+    ];
+    protected const COLOR_PROPERTIES = ['input_background_color', 'input_text_color', 'input_shadow_color', 'input_icon_color'];
 
     /**
      * @return array
@@ -47,7 +92,7 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
             'requires' => 'ProcessWire>=3.0.181, PHP>=8.1.0',
             'href' => 'https://github.com/juergenweb/JkImagePlaceholder',
             'icon' => 'image',
-            'version' => '1.5.2'
+            'version' => '1.11.3'
         ];
     }
 
@@ -59,12 +104,7 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         parent::__construct();
 
         // create a property of each item according to the configuration setting from DB
-        foreach ($this->wire('modules')->getConfig($this) as $key => $value) {
-            $this->$key = $value;
-        }
-
-        // set the default alternative text for the alt attribute of the image tag in multi-language
-        $this->setAltText($this->_('Placeholder image'));
+        $this->resetSettings();
 
         // set path to the default font folder inside this module directory
         $this->pathToFonts = $this->wire('config')->paths->$this . 'fonts/';
@@ -75,13 +115,107 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
     }
 
     /**
+     * Assign an array of config values to the properties of this module
+     * Values of typed properties are cast to the correct type, internal properties cannot be overwritten
+     * @param array $data
+     * @return void
+     */
+    protected function applyConfig(array $data):void
+    {
+        foreach ($data as $key => $value) {
+            if (in_array($key, self::INT_PROPERTIES, true)) {
+                $this->$key = (int)$value;
+            } else if (in_array($key, self::STRING_PROPERTIES, true)) {
+                $this->$key = is_scalar($value) ? (string)$value : '';
+            } else if (property_exists($this, $key)) {
+                // never let config values overwrite internal properties (paths, alt text,...)
+                continue;
+            } else {
+                $this->set($key, $value);
+            }
+        }
+    }
+
+    /**
+     * Reset all settings to the values of the module configuration
+     * This method is called after each render() call, because the module is singular and therefore
+     * values set via the setter methods would otherwise be taken over by the next placeholder image
+     * @return self
+     * @throws WireException
+     */
+    public function resetSettings():self
+    {
+        // default values first, because new config values may not be stored inside the database yet
+        $config = (array)$this->wire('modules')->getConfig($this);
+        $data = array_merge(self::getDefaultData(), $config);
+        if (!array_key_exists('input_icon_type', $config)) {
+            // config of a version before 1.9.0: an entered icon means a font icon
+            $data['input_icon_type'] = trim((string)($config['input_icon'] ?? '')) !== '' ? 'font' : 'none';
+        }
+        $this->applyConfig($data);
+        $this->iconImagePath = '';
+        $this->textOverridden = false;
+        $this->overrideText = null;
+        // set the default alternative text for the alt attribute of the image tag in multi-language
+        $this->setAltText($this->_('Placeholder image'));
+        return $this;
+    }
+
+    /**
+     * Convert a relative url (as stored inside the database) to an absolute path
+     * Works also if ProcessWire is installed inside a subdirectory
+     * @param string $url
+     * @return string
+     */
+    protected function url2path(string $url):string
+    {
+        $rootUrl = $this->wire('config')->urls->root;
+        if (str_starts_with($url, $rootUrl)) {
+            $url = substr($url, strlen($rootUrl));
+        }
+        return $this->wire('config')->paths->root . ltrim($url, '/');
+    }
+
+    /**
+     * Create a CSS safe name out of a font file name (fe "Open Sans.ttf" -> "open-sans")
+     * @param string $fontfile
+     * @return string
+     */
+    protected function fontCssName(string $fontfile):string
+    {
+        $name = strtolower(pathinfo($fontfile, PATHINFO_FILENAME));
+        $name = trim((string)preg_replace('/[^a-z0-9_-]+/', '-', $name), '-');
+        return 'jkfont-' . $name;
+    }
+
+    /**
+     * Normalize a hexadecimal color value
+     * Adds a missing # and converts the shorthand syntax to the long syntax (fe #f0e -> #ff00ee)
+     * @param string|null $color
+     * @return string|null - normalized color, empty string if no color was entered, null if the color is not valid
+     */
+    protected function normalizeHexColor(?string $color):?string
+    {
+        $hex = trim(str_replace('#', '', (string)$color));
+        if ($hex === '') {
+            return '';
+        }
+        if (!$this->validateHexadecimal($hex)) {
+            return null;
+        }
+        if (strlen($hex) === 3) {
+            $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+        }
+        return '#' . strtolower($hex);
+    }
+
+    /**
      * These are the default values that will be saved in the db during the installation process
      * @return array
      */
     public static function getDefaultData():array
     {
         return [
-            'input_module_color_inputfield' => 'InputfieldText',
             'input_width' => 600,
             'input_height' => 400,
             'input_font_size' => 35,
@@ -93,7 +227,16 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
             'input_text_color' => '#666666',
             'input_font_family' => '',
             'font_files' => [],
-            'input_text' => ''
+            'input_text' => '',
+            'input_icon' => '',
+            'input_icon_size' => 80,
+            'input_icon_color' => '',
+            'input_icon_position' => 'top',
+            'input_icon_spacing' => 20,
+            'input_icon_font' => '',
+            'input_icon_type' => 'none',
+            'input_icon_image' => '',
+            'input_icon_image_tint' => 0
         ];
     }
 
@@ -106,14 +249,30 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         
         $this->addHookBefore('InputfieldColorPicker::render', $this, 'removeHashtag');
         $this->addHookAfter("Inputfield::processInput", $this, "sanitizeValidateColorField");
+        $this->addHookAfter("Inputfield::processInput", $this, "validateIconField");
         $this->addHookAfter('InputfieldFile::fileAdded', $this, 'addFont');
         $this->addHookBefore('Modules::saveConfig', $this, 'deleteFonts');
+        $this->addHookBefore('ProcessModule::executeEdit', $this, 'iconPickerAjax');
         $this->addHookBefore('ProcessModule::executeEdit', $this, 'scanProject');
 
-        // add CSS for fonts to the backend if it exists
-        $version = $this->getModuleInfo()['version'] . '-' . time();
-        $this->wire('config')->styles->add($this->wire('config')->urls->siteModules . 'JkImagePlaceholder/assets/jkimageplaceholderfont.css?v=' . $version);
+    }
 
+    /**
+     * Add the CSS file for the font preview to the backend (only if it exists)
+     * @return void
+     * @throws WireException
+     */
+    public function ready():void
+    {
+        $page = $this->wire('page');
+        if (!$page || $page->template != 'admin') {
+            return;
+        }
+        $cssFile = $this->wire('config')->paths->$this . 'assets/jkimageplaceholderfont.css';
+        if (is_file($cssFile)) {
+            $version = $this->getModuleInfo()['version'] . '-' . filemtime($cssFile);
+            $this->wire('config')->styles->add($this->wire('config')->urls->$this . 'assets/jkimageplaceholderfont.css?v=' . $version);
+        }
     }
 
     /**
@@ -125,9 +284,8 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
     public function removeHashtag(HookEvent $event):void
     {
         $field = $event->object;
-        $color_fields = ['input_background_color', 'input_text_color', 'input_shadow_color'];
-        if (in_array($field->name, $color_fields)) {
-            $value = $field->attributes['value'];
+        if (in_array($field->name, self::COLOR_PROPERTIES, true) && $this->wire('input')->get('name') === $this->className()) {
+            $value = (string)$field->attr('value');
             $field->value = $field->swatch = ltrim($value, '#');
         }
     }
@@ -159,12 +317,21 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         $results = $this->wire('files')->find($this->wire('config')->paths->root,
             ['recursive' => true, 'extensions' => ['ttf', 'TTF']]);
 
+        // development folders of this module (test fonts of the unit tests, Composer packages) are ignored
+        $modulePath = str_replace('\\', '/', $this->wire('config')->paths->$this);
+        $excluded = [$modulePath . 'tests/', $modulePath . 'vendor/'];
+
         if ($results) {
             foreach ($results as $pathToFont) {
-                // exclude FontAwesome and Entypo ttf icons
-                if (!str_contains($pathToFont, 'fontawesome') && !str_contains($pathToFont, 'entypo')) {
-                    $files[$this->pwPath2url($pathToFont)] = ucfirst(pathinfo($pathToFont, PATHINFO_BASENAME));
+                $normalized = str_replace('\\', '/', $pathToFont);
+                foreach ($excluded as $folder) {
+                    if (str_starts_with($normalized, $folder)) {
+                        continue 2;
+                    }
                 }
+                // icon fonts (fe FontAwesome) are stored too, because they can be used for icons,
+                // but they will not be listed as text fonts (see getTextFontFiles())
+                $files[$this->pwPath2url($pathToFont)] = ucfirst(pathinfo($pathToFont, PATHINFO_BASENAME));
             }
         }
         return array_unique($files);
@@ -207,17 +374,17 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
 
             foreach ($results as $pathToFont => $fontfile) {
 
-                $font_name = strtolower(str_ireplace('.ttf', '', $fontfile));
+                $font_name = $this->fontCssName((string)$fontfile);
 
                 //create the css
                 $css .= '
                     @font-face {
-                        font-family: ' . $font_name . ';
-                        src: url(\'' . $pathToFont . '\');
+                        font-family: "' . $font_name . '";
+                        src: url("' . str_replace('"', '%22', $pathToFont) . '");
                     }
 
                     .css-' . $font_name . ' {
-                        font-family: ' . $font_name . ';
+                        font-family: "' . $font_name . '";
                     }
                     
                     ';
@@ -250,7 +417,7 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
             array_walk($ttf_files, function ($value) use (&$filesInDir) {
                 $filesInDir[$this->pwPath2url($value)] = ucfirst(pathinfo($value, PATHINFO_BASENAME));
             });
-            $this->wire('session')->set('addfonts', array_merge($this->font_files, $filesInDir));
+            $this->wire('session')->set('addfonts', array_merge((array)$this->font_files, $filesInDir));
         }
     }
 
@@ -275,24 +442,34 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
             // add the new font file from the addFont() method to the data array for storing it in the db afterwards
             if ($font_session) {
                 $diff = array_diff($font_session,
-                    array_map('ucfirst', $this->font_files)); // get the recently uploaded file(s)
-                $this->message(sprintf($this->_('The following font has been uploaded and saved inside the database: %s'),
-                    implode(', ', array_map("ucfirst",
-                        $diff)))); // array_map is for future purposes if more than 1 font will be uploaded at once
+                    array_map('ucfirst', (array)$this->font_files)); // get the recently uploaded file(s)
+                if ($diff) {
+                    $this->message(sprintf($this->_('The following font has been uploaded and saved inside the database: %s'),
+                        implode(', ', array_map("ucfirst",
+                            $diff)))); // array_map is for future purposes if more than 1 font will be uploaded at once
+                }
                 $data['font_files'] = $this->wire('session')->get('addfonts');
                 $this->createCSSFile($data['font_files']); // re-create the CSS file
             }
             $this->wire('session')->remove('addfonts');
 
             // check if files were marked to delete
-            if (isset($_POST['input_delete_font_family'])) {
+            if (!empty($data['input_delete_font_family']) && $this->wire('input')->post('input_delete_font_family')) {
                 $labels = [];
-                $files = $data['font_files']; // all files as stored inside the database
-                foreach ($data['input_delete_font_family'] as $font) {
-                    $font_name = ucfirst(pathinfo($font, PATHINFO_BASENAME));
+                $files = $data['font_files'] ?? $this->getFontFiles(); // all files as stored inside the database
+                // the default font family that will be saved now (may have been changed in the same request)
+                $defaultFont = $data['input_font_family'] ?? $this->input_font_family;
+                foreach ((array)$data['input_delete_font_family'] as $font) {
+                    $font_name = ucfirst(pathinfo((string)$font, PATHINFO_BASENAME));
+
+                    // only files uploaded with this module (inside the custom font folder) can be deleted
+                    if (!$this->isInsideCustomFontFolder((string)$font)) {
+                        continue;
+                    }
 
                     // check if a font file is selected for deletion that is selected as default font family
-                    if ($this->input_font_family == $this->pwPath2url($font)) {
+                    $defaultIconFont = $data['input_icon_font'] ?? $this->input_icon_font;
+                    if ($defaultFont == $this->pwPath2url($font) || $defaultIconFont == $this->pwPath2url($font)) {
                         $this->wire('session')->warning(sprintf($this->_('The font %s cannot be deleted, because it was set as the default font.'),
                             $font_name));
                     } else {
@@ -311,9 +488,48 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
                 }
                 $this->createCSSFile($data['font_files']); // re-create the CSS file
             }
+            // check if images for the image icon were marked to delete
+            if (!empty($data['input_delete_icon_image']) && $this->wire('input')->post('input_delete_icon_image')) {
+                $deleted = [];
+                $selectedImage = $data['input_icon_image'] ?? $this->input_icon_image;
+                $images = $this->getIconImages();
+                foreach ((array)$data['input_delete_icon_image'] as $url) {
+                    // only uploaded images can be deleted, the selected default image cannot be deleted
+                    if (!isset($images[$url]) || $url === $selectedImage) {
+                        continue;
+                    }
+                    if ($this->wire('files')->unlink($this->url2path($url))) {
+                        $deleted[] = $images[$url];
+                    }
+                }
+                if ($deleted) {
+                    $this->wire('session')->message(sprintf($this->_('The following images have been deleted: %s'),
+                        implode(', ', $deleted)));
+                }
+            }
+
+            // the selection of fonts and images to delete must not be stored inside the database
+            unset($data['input_delete_font_family'], $data['input_delete_icon_image']);
 
             $event->arguments(1, $data);
         }
+    }
+
+    /**
+     * Check if a file is inside the folder for the uploaded fonts and images of this module
+     * @param string $file - absolute path
+     * @return bool
+     */
+    protected function isInsideCustomFontFolder(string $file):bool
+    {
+        $realFile = realpath($file);
+        $realFolder = realpath($this->pathToCustomFonts);
+        if ($realFile === false || $realFolder === false || !is_file($realFile)) {
+            return false;
+        }
+        $realFile = str_replace('\\', '/', $realFile);
+        $realFolder = rtrim(str_replace('\\', '/', $realFolder), '/') . '/';
+        return str_starts_with($realFile, $realFolder);
     }
 
     /**
@@ -358,22 +574,22 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     protected function scanProject():void
     {
-        if ($this->input->post->input_submit_refreshFonts_jkimageplaceholder) {
+        $input = $this->wire('input');
+        if ($input->post('input_submit_refreshFonts_jkimageplaceholder') && $input->get('name') === $this->className()) {
+
+            // protect against cross site request forgery
+            $this->wire('session')->CSRF->validate();
 
             // save all values first
             $data = $this->wire('modules')->getConfig($this); // get values from the database
-            // cut of the last 4 post values from post array
-            $post_values = array_slice($this->wire('input')->post()->getArray(), 0, -4);
-            // save all post data
-            foreach ($post_values as $name => $value) {
-                $data[$name] = $value;
-                // set the values back to the form
-                $this->$name = $value;
+            $data = array_merge($data, $this->getSanitizedConfigPost());
 
-            }
+            // set the values back to the form
+            $this->applyConfig($data);
 
             // check if font selected is still present - otherwise set default font as value
-            if (!array_key_exists($this->wire('input')->post('input_font_family'), $this->findAllFontfiles())) {
+            $selectedFont = (string)($data['input_font_family'] ?? '');
+            if (!array_key_exists($selectedFont, $this->findAllFontfiles()) || $this->isIconFont($this->url2path($selectedFont))) {
                 $data['input_font_family'] = $this->pwPath2url($this->pathToFonts . 'fjallaone-regular.ttf');
                 $this->input_font_family = $data['input_font_family']; // set it back to the config form
                 $this->warning($this->_('The font family you have chosen was not found. Instead "FjallaOne-Regular" was set as default family.'));
@@ -402,6 +618,110 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
 
 
     /**
+     * Get the sanitized values of all config fields from the POST data
+     * Only known config fields are taken over; invalid color values are ignored (old value stays)
+     * @return array
+     * @throws WireException
+     */
+    protected function getSanitizedConfigPost():array
+    {
+        $input = $this->wire('input');
+        $sanitizer = $this->wire('sanitizer');
+        $data = [];
+
+        // select for the color inputfield type
+
+        // integer values
+        foreach (self::INT_PROPERTIES as $name) {
+            if ($name === 'input_icon_image_tint') {
+                continue; // checkbox - see below
+            }
+            $value = $input->post($name);
+            if ($value === null || $value === '') {
+                continue;
+            }
+            $value = (int)$value;
+            // width, height and font sizes must be at least 1, the icon spacing must not be negative
+            if (in_array($name, ['input_width', 'input_height', 'input_font_size', 'input_icon_size'], true) && $value < 1) {
+                continue;
+            }
+            if ($name === 'input_icon_spacing' && $value < 0) {
+                continue;
+            }
+            $data[$name] = $value;
+        }
+
+        // color values
+        foreach (self::COLOR_PROPERTIES as $name) {
+            $value = $input->post($name);
+            if ($value === null) {
+                continue;
+            }
+            $color = $this->normalizeHexColor((string)$value);
+            if ($color === null || ($color === '' && $name === 'input_text_color')) {
+                $this->warning($this->_("Only valid hexadecimal values are allowed. They must start with # and can only consist of 3 (shorthand syntax) or 6 letters and numbers.") . ' (' . $name . ')');
+                continue;
+            }
+            $data[$name] = $color;
+        }
+
+        // text values
+        // icon values
+        if (in_array($input->post('input_icon_type'), self::ICON_TYPES, true)) {
+            $data['input_icon_type'] = $input->post('input_icon_type');
+        }
+        $iconImage = $input->post('input_icon_image');
+        if ($iconImage !== null && ((string)$iconImage === '' || isset($this->getIconImages()[(string)$iconImage]))) {
+            $data['input_icon_image'] = (string)$iconImage;
+        }
+        // unchecked checkboxes are not sent - so only take it over if the icon type was sent too
+        if ($input->post('input_icon_type') !== null) {
+            $data['input_icon_image_tint'] = $input->post('input_icon_image_tint') ? 1 : 0;
+        }
+        $iconFont = $input->post('input_icon_font');
+        if ($iconFont !== null) {
+            $iconFont = (string)$iconFont;
+            if ($iconFont === '' || array_key_exists($iconFont, $this->getFontFiles())) {
+                $data['input_icon_font'] = $iconFont;
+            }
+        }
+        if ($input->post('input_icon') !== null) {
+            $icon = $sanitizer->text($input->post('input_icon'));
+            if ($icon === '' || $this->resolveIcon($icon, $data['input_icon_font'] ?? null) !== null) {
+                $data['input_icon'] = $icon;
+            } else {
+                $this->warning(sprintf($this->_('The icon %s was not found.'), $icon));
+            }
+        }
+        if (in_array($input->post('input_icon_position'), self::ICON_POSITIONS, true)) {
+            $data['input_icon_position'] = $input->post('input_icon_position');
+        }
+        if ($input->post('input_css_class') !== null) {
+            $data['input_css_class'] = $sanitizer->text($input->post('input_css_class'));
+        }
+        if ($input->post('input_font_family') !== null) {
+            $data['input_font_family'] = $sanitizer->text($input->post('input_font_family'));
+        }
+        if ($input->post('input_text') !== null) {
+            $data['input_text'] = $sanitizer->text($input->post('input_text'));
+        }
+        // multi-language placeholder text
+        $languages = $this->wire('languages');
+        if ($languages) {
+            foreach ($languages as $language) {
+                if ($language->isDefault()) {
+                    continue;
+                }
+                $value = $input->post('input_text__' . $language->id);
+                if ($value !== null) {
+                    $data['input_text__' . $language->id] = $sanitizer->text($value);
+                }
+            }
+        }
+        return $data;
+    }
+
+    /**
      * Validate field value if it is in hexadecimal format (# as first letter)
      * @param HookEvent $event
      * @return void
@@ -410,24 +730,39 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
     public function sanitizeValidateColorField(HookEvent $event):void
     {
         $inputfield = $event->object;
-        $color_fields = ['input_background_color', 'input_text_color', 'input_shadow_color'];
-        if (in_array($inputfield->name, $color_fields)) {
+        // only for the color fields of this module config
+        if (in_array($inputfield->name, self::COLOR_PROPERTIES, true) && $this->wire('input')->get('name') === $this->className()) {
             if ($inputfield->value) {
-                // sanitize hashtags by removing all hashtags first
-                $val = str_replace('#', '', $inputfield->value);
-                $inputfield->value = '#' . $val; // add # at the beginning
-                if (!$this->validateHexadecimal($inputfield->value)) {
+                $color = $this->normalizeHexColor((string)$inputfield->value);
+                if ($color === null) {
                     $inputfield->error($this->_("Only valid hexadecimal values are allowed. They must start with # and can only consist of 3 (shorthand syntax) or 6 letters and numbers."));
                 } else {
-                    if (strlen($inputfield->value) == 4) { // shorthand syntax
-                        $letters = ltrim($inputfield->value, '#');
-                        $inputfield->value = '#' . $letters . $letters; // create long syntax
-                    }
+                    $inputfield->value = $color; // always store the long syntax with a leading #
                 }
-
             }
         }
 
+    }
+
+    /**
+     * Validate the icon field inside the module configuration
+     * @param HookEvent $event
+     * @return void
+     * @throws WireException
+     */
+    public function validateIconField(HookEvent $event):void
+    {
+        $inputfield = $event->object;
+        if ($inputfield->name === 'input_icon' && $this->wire('input')->get('name') === $this->className()) {
+            $icon = trim((string)$inputfield->value);
+            // use the icon font that will be saved now
+            $iconFont = $this->wire('input')->post('input_icon_font');
+            $iconFont = ($iconFont !== null && ((string)$iconFont === '' || array_key_exists((string)$iconFont, $this->getFontFiles())))
+                ? (string)$iconFont : null;
+            if ($icon !== '' && $this->resolveIcon($icon, $iconFont) === null) {
+                $inputfield->error(sprintf($this->_('The icon %s was not found.'), $icon));
+            }
+        }
     }
 
     /**
@@ -466,43 +801,13 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      * @return string
      * @throws Exception
      */
-    private function sanitizeHex(string $hexcolor = null):string
+    private function sanitizeHex(?string $hexcolor = null):string
     {
-        if ($hexcolor) {
-            $color = trim($hexcolor);
-            if ($this->validateHexadecimal($color)) {
-                // check if # is present, otherwise add it
-                if (!str_starts_with($color, '#')) {
-                    $color = '#' . $color;
-                }
-                $number = strlen($color);
-
-                switch ($number) {
-                    case ($number === 4):
-                        //shorthand syntax is used (fe #fc9) -> so double every letter -> #ffcc99
-                        $first = substr($color, -3, 1);
-                        $second = substr($color, -2, 1);
-                        $third = substr($color, -1);
-                        $color = '#' . $first . $first . $second . $second . $third . $third;
-                        break;
-                    case ($number < 7):
-                        //no shorthand syntax is used but syntax is not correct - add a fallback to generate hex color with 6 times the same letter
-                        $lastLetter = substr($color, -1);
-                        $color = str_pad($color, 7, $lastLetter);
-                        break;
-                    case ($number > 7):
-                        // remove all letters after the 7. position
-                        $color = substr($color, 0, 7);
-                        break;
-                    default:
-                }
-                return $color;
-            } else {
-                throw new Exception($this->_("Only valid hexadecimal values are allowed. They must start with # and can only consist of 3 (shorthand syntax) or 6 letters and numbers."));
-            }
-        } else {
-            return '';
+        $color = $this->normalizeHexColor($hexcolor);
+        if ($color === null) {
+            throw new Exception($this->_("Only valid hexadecimal values are allowed. They must start with # and can only consist of 3 (shorthand syntax) or 6 letters and numbers."));
         }
+        return $color;
     }
 
     /**
@@ -558,10 +863,8 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     public function setBackgroundColor(?string $backgroundColor = null):self
     {
-        if ($backgroundColor) {
-            $backgroundColor = $this->sanitizeHex($backgroundColor);
-        }
-        $this->input_background_color = $backgroundColor;
+        // empty value (null or '') means transparent background
+        $this->input_background_color = $this->sanitizeHex($backgroundColor);
         return $this;
     }
 
@@ -612,7 +915,7 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     protected function getTextColor():string
     {
-        return $this->addHashTagToString($this->input_text_color);
+        return (string)$this->addHashTagToString($this->input_text_color);
     }
 
     /**
@@ -624,10 +927,8 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     public function setShadowColor(?string $shadowColor = null):self
     {
-        if ($shadowColor) {
-            $shadowColor = $this->sanitizeHex($shadowColor);
-        }
-        $this->input_shadow_color = $shadowColor;
+        // empty value (null or '') means no text shadow
+        $this->input_shadow_color = $this->sanitizeHex($shadowColor);
         return $this;
     }
 
@@ -637,7 +938,7 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     protected function getShadowColor():?string
     {
-        return $this->input_shadow_color;
+        return $this->addHashTagToString($this->input_shadow_color);
     }
 
     /**
@@ -657,7 +958,7 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     protected function getXOffset():int
     {
-        return $this->input_x_offset;
+        return (int)$this->input_x_offset;
     }
 
     /**
@@ -677,7 +978,7 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     protected function getYOffset():int
     {
-        return $this->input_y_offset;
+        return (int)$this->input_y_offset;
     }
 
     /**
@@ -687,10 +988,9 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     public function setText(?string $text = null):self
     {
-        if (($text != null) || ($text != '')) {
-            $text = trim($text);
-        }
-        $this->input_text = $text;
+        // the text is only used for the next image and does not overwrite the global text (in all languages)
+        $this->textOverridden = true;
+        $this->overrideText = ($text === null) ? null : trim($text);
         return $this;
     }
 
@@ -701,19 +1001,24 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     public function getText():?string
     {
-        if ($this->wire('modules')->isInstalled('LanguageSupport')) {
-            // grab current user lang
-            if ($this->wire('user')->language->id == $this->wire('languages')->getDefault()->id) {
-                $text = $this->input_text;
-            } else {
-                $langID = $this->wire('user')->language;
-                $textLang = 'input_text__' . $langID;
-                $text = $this->$textLang;
-            }
-        } else {
-            $text = $this->input_text;
+        // text set via setText() has priority over the global text
+        if ($this->textOverridden) {
+            return $this->overrideText;
         }
-        return $text;
+        $text = $this->input_text;
+        $languages = $this->wire('languages');
+        if ($languages && $this->wire('modules')->isInstalled('LanguageSupport')) {
+            // grab current user lang
+            $language = $this->wire('user')->language;
+            if ($language && $language->id && !$language->isDefault()) {
+                $translation = $this->get('input_text__' . $language->id);
+                // fallback to the default language if no translation exists
+                if ($translation !== null && $translation !== '') {
+                    $text = $translation;
+                }
+            }
+        }
+        return ($text === null) ? null : (string)$text;
     }
 
     /**
@@ -751,33 +1056,35 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         if (!str_ends_with($fontfamily, '.ttf')) {
             $fontfamily = $fontfamily . '.ttf'; // add the extension
         }
-        // convert all uppercase letters to lowercase
-        $fontfiles = array_map('strtolower', $this->getFontFiles());
-        // check if file exists inside the database
-        $key = array_search($fontfamily, $fontfiles);
-        if ($key) {
-            // check if physical file exists under the given path too
-            if ($this->wire('files')->exists($this->wire('config')->paths->root . $key)) {
-                $this->input_font_family = $key;
-            } else {
-                // start a new site search and update all fonts
-                $this->searchAndSave();
-            }
-        } else {
-            $this->searchAndSave(); // do a site search first
-            // convert all uppercase letters to lowercase
-            $fontfiles = array_map('strtolower', $this->getFontFiles());
-            // check if file exists inside the database
-            $key = array_search($fontfamily, $fontfiles);
-            if ($key) {
-                $this->input_font_family = $key;
-            } else {
-                throw new Exception(sprintf($this->_('The font %s does not exist! Please select another one or check if your spelling is wrong and causes this error. Possible fonts to select are: %s.'),
-                    $rawfontfamily, implode(', ', $this->getFontFiles())));
-            }
-
+        $key = $this->findFontKey($fontfamily);
+        if ($key === null) {
+            // font not found inside the database or the file does not exist anymore -> start a new site search
+            $this->searchAndSave();
+            $key = $this->findFontKey($fontfamily);
         }
+        if ($key === null) {
+            throw new Exception(sprintf($this->_('The font %s does not exist! Please select another one or check if your spelling is wrong and causes this error. Possible fonts to select are: %s.'),
+                $rawfontfamily, implode(', ', $this->getTextFontFiles())));
+        }
+        $this->input_font_family = $key;
         return $this;
+    }
+
+    /**
+     * Find the database key (url) of a font by its file name (case-insensitive)
+     * Returns null if the font is not stored inside the database or the file does not exist
+     * @param string $fontfile - lowercase file name including the extension
+     * @return string|null
+     */
+    protected function findFontKey(string $fontfile, bool $textFontsOnly = true):?string
+    {
+        $fonts = $textFontsOnly ? $this->getTextFontFiles() : $this->getFontFiles();
+        foreach ($fonts as $url => $name) {
+            if (strtolower((string)$name) === $fontfile && is_file($this->url2path((string)$url))) {
+                return (string)$url;
+            }
+        }
+        return null;
     }
 
     /**
@@ -787,11 +1094,10 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     public function getFontFamily(bool $absolutePath = false):string
     {
-        $path = wire('config')->paths->root . $this->input_font_family;
-        if (!$absolutePath) {
-            $path = $this->input_font_family;
+        if ($absolutePath) {
+            return $this->url2path($this->input_font_family);
         }
-        return $path;
+        return $this->input_font_family;
     }
 
     /**
@@ -807,13 +1113,429 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
     }
 
     /**
+     * Return array of all font files that can be used for the text (all fonts except icon fonts like FontAwesome)
+     * @return array
+     */
+    public function getTextFontFiles():array
+    {
+        return array_filter($this->getFontFiles(), function ($url) {
+            return !$this->isIconFont($this->url2path((string)$url));
+        }, ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * Return array of all icon fonts (fe FontAwesome) found inside the project
+     * @return array
+     */
+    public function getIconFontFiles():array
+    {
+        return array_filter($this->getFontFiles(), function ($url) {
+            return $this->isIconFont($this->url2path((string)$url));
+        }, ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * Get the options for the icon font select (all icon fonts except FontAwesome 4.7 of ProcessWire)
+     * @return array - url as key and file name with font name as label
+     */
+    protected function getIconFontOptions():array
+    {
+        $options = [];
+        $defaultPath = $this->getDefaultIconFontPath();
+        foreach ($this->getIconFontFiles() as $url => $name) {
+            $path = $this->url2path((string)$url);
+            if ($path === $defaultPath) {
+                continue;
+            }
+            $family = $this->getFontFamilyName($path);
+            $options[$url] = ucfirst((string)$name) . ($family !== '' ? ' (' . $family . ')' : '');
+        }
+        // the selected icon font must always be selectable
+        if ($this->input_icon_font !== '' && !isset($options[$this->input_icon_font])) {
+            $options[$this->input_icon_font] = basename($this->input_icon_font);
+        }
+        return $options;
+    }
+
+    /**
+     * Check if a font file is an icon font (FontAwesome or Entypo)
+     * The check uses the file path and the font family name stored inside the TTF file,
+     * so renamed FontAwesome files will be detected too.
+     * @param string $path - absolute path to the font file
+     * @return bool
+     */
+    protected function isIconFont(string $path):bool
+    {
+        static $cache = [];
+        if (isset($cache[$path])) {
+            return $cache[$path];
+        }
+        $pattern = '/font[\s_-]*awesome|entypo/i';
+        $isIconFont = preg_match($pattern, str_replace('\\', '/', $path))
+            || preg_match('/^fa-(solid|regular|brands|light|thin|duotone|sharp|v4compatibility)\b/i', basename($path))
+            || preg_match($pattern, $this->getFontFamilyName($path))
+            // all other icon fonts (fe Bootstrap Icons, Material Icons, Remix Icon, Tabler Icons,...) store most of their
+            // icons inside the Unicode Private Use Area - text fonts have no or only a small part of their characters there
+            || $this->hasMostlyPrivateUseCharacters($path);
+        return $cache[$path] = (bool)$isIconFont;
+    }
+
+    /**
+     * Read a table of a TrueTypeFont file (fe "name" or "cmap")
+     * @param string $path - absolute path to the font file
+     * @param string $tag - 4 letter name of the table
+     * @return string|null - the binary content of the table or null if it does not exist
+     */
+    protected function readFontTable(string $path, string $tag):?string
+    {
+        if (!is_file($path) || !is_readable($path)) {
+            return null;
+        }
+        $fh = @fopen($path, 'rb');
+        if (!$fh) {
+            return null;
+        }
+        try {
+            $header = (string)fread($fh, 12);
+            if (strlen($header) < 12) {
+                return null;
+            }
+            $numTables = unpack('n', substr($header, 4, 2))[1];
+            if ($numTables < 1 || $numTables > 100) {
+                return null;
+            }
+            $directory = (string)fread($fh, 16 * $numTables);
+            for ($i = 0; $i < $numTables && strlen($directory) >= ($i + 1) * 16; $i++) {
+                $entry = substr($directory, $i * 16, 16);
+                if (substr($entry, 0, 4) !== $tag) {
+                    continue;
+                }
+                $table = unpack('Noffset/Nlength', substr($entry, 8, 8));
+                if ($table['length'] < 4 || $table['length'] > 16777216) {
+                    return null;
+                }
+                fseek($fh, $table['offset']);
+                $data = (string)fread($fh, $table['length']);
+                return (strlen($data) === $table['length']) ? $data : null;
+            }
+        } finally {
+            fclose($fh);
+        }
+        return null;
+    }
+
+    /**
+     * Get all characters (unicode code points) of a TrueTypeFont that have a glyph
+     * @param string $path - absolute path to the font file
+     * @param int $max - max. number of code points (protection against very large fonts)
+     * @return array - code points as keys (fe [0xf007 => true, ...])
+     */
+    protected function getFontCodepoints(string $path, int $max = 50000):array
+    {
+        static $cache = [];
+        if (isset($cache[$path])) {
+            return $cache[$path];
+        }
+        $codepoints = [];
+        $cmap = $this->readFontTable($path, 'cmap');
+        if ($cmap === null || strlen($cmap) < 4) {
+            return $cache[$path] = [];
+        }
+        $len = strlen($cmap);
+        $u16 = function (int $pos) use ($cmap, $len):int {
+            return ($pos + 2 <= $len) ? unpack('n', substr($cmap, $pos, 2))[1] : 0;
+        };
+        $u32 = function (int $pos) use ($cmap, $len):int {
+            return ($pos + 4 <= $len) ? unpack('N', substr($cmap, $pos, 4))[1] : 0;
+        };
+
+        // find the best Unicode subtable: format 12 (full Unicode) before format 4 (BMP)
+        $subtables = [];
+        $numTables = $u16(2);
+        for ($i = 0; $i < $numTables; $i++) {
+            $platform = $u16(4 + $i * 8);
+            $offset = $u32(8 + $i * 8);
+            if (!in_array($platform, [0, 3], true) || $offset + 4 > $len) {
+                continue;
+            }
+            $format = $u16($offset);
+            if ($format === 12 || $format === 4) {
+                $subtables[$format] = $offset;
+            }
+        }
+
+        if (isset($subtables[12])) {
+            $offset = $subtables[12];
+            $numGroups = $u32($offset + 12);
+            for ($g = 0; $g < $numGroups && count($codepoints) < $max; $g++) {
+                $start = $u32($offset + 16 + $g * 12);
+                $end = $u32($offset + 20 + $g * 12);
+                $startGlyph = $u32($offset + 24 + $g * 12);
+                for ($c = $start; $c <= $end && count($codepoints) < $max; $c++) {
+                    if ($startGlyph + ($c - $start) !== 0) {
+                        $codepoints[$c] = true;
+                    }
+                }
+            }
+        } else if (isset($subtables[4])) {
+            $offset = $subtables[4];
+            $segCount = intdiv($u16($offset + 6), 2);
+            $endCodes = $offset + 14;
+            $startCodes = $endCodes + 2 * $segCount + 2;
+            $idDeltas = $startCodes + 2 * $segCount;
+            $idRangeOffsets = $idDeltas + 2 * $segCount;
+            for ($seg = 0; $seg < $segCount && count($codepoints) < $max; $seg++) {
+                $end = $u16($endCodes + 2 * $seg);
+                $start = $u16($startCodes + 2 * $seg);
+                $delta = $u16($idDeltas + 2 * $seg);
+                $rangeOffset = $u16($idRangeOffsets + 2 * $seg);
+                if ($start > $end || $start === 0xFFFF) {
+                    continue;
+                }
+                for ($c = $start; $c <= $end && count($codepoints) < $max; $c++) {
+                    if ($rangeOffset === 0) {
+                        $glyph = ($c + $delta) & 0xFFFF;
+                    } else {
+                        $glyph = $u16($idRangeOffsets + 2 * $seg + $rangeOffset + 2 * ($c - $start));
+                        if ($glyph !== 0) {
+                            $glyph = ($glyph + $delta) & 0xFFFF;
+                        }
+                    }
+                    if ($glyph !== 0) {
+                        $codepoints[$c] = true;
+                    }
+                }
+            }
+        }
+        return $cache[$path] = $codepoints;
+    }
+
+    /**
+     * Get the list of all icons of an icon font for the icon picker
+     * If icon names exist (CSS or .codepoints file), only icons with a glyph inside the font are returned
+     * and the shortest name is used for each icon. Otherwise all icons inside the Private Use Area are
+     * returned with their unicode as name.
+     * @param string|null $fontUrl - url of the icon font (null = the current icon font, '' = FontAwesome 4.7)
+     * @return array - list of [name, unicode]
+     */
+    public function getIconList(?string $fontUrl = null):array
+    {
+        $fontPath = $this->getIconFontPath($fontUrl);
+        $available = $this->getFontCodepoints($fontPath);
+        $byCode = [];
+        foreach ($this->getIconNames($fontUrl) as $name => $hex) {
+            $code = hexdec($hex);
+            if ($available && !isset($available[$code])) {
+                continue; // no glyph inside this font (fe a brand icon inside the solid font of FontAwesome 6)
+            }
+            $name = (string)$name;
+            if (!isset($byCode[$code]) || strlen($name) < strlen($byCode[$code])
+                || (strlen($name) === strlen($byCode[$code]) && strcmp($name, $byCode[$code]) < 0)) {
+                $byCode[$code] = $name;
+            }
+        }
+        $list = [];
+        if ($byCode) {
+            foreach ($byCode as $code => $name) {
+                $list[] = [$name, dechex($code)];
+            }
+            usort($list, fn($a, $b) => strnatcasecmp($a[0], $b[0]));
+        } else {
+            // no icon names: all characters inside the Private Use Area
+            foreach (array_keys($available) as $code) {
+                if (($code >= 0xE000 && $code <= 0xF8FF) || $code >= 0xF0000) {
+                    $list[] = [dechex($code), dechex($code)];
+                }
+            }
+        }
+        return $list;
+    }
+
+    /**
+     * Get the url of an icon font file for the browser (used by the icon picker)
+     * @param string|null $fontUrl - url of the icon font (null = the current icon font, '' = FontAwesome 4.7)
+     * @return string
+     */
+    protected function getIconFontBrowserUrl(?string $fontUrl = null):string
+    {
+        return $this->pwPath2url($this->getIconFontPath($fontUrl));
+    }
+
+    /**
+     * Output the icons of an icon font as JSON for the icon picker inside the module configuration
+     * Called via ?name=JkImagePlaceholder&jkip_icons=1&font=[url of the icon font]
+     * @return void
+     * @throws WireException
+     */
+    protected function iconPickerAjax():void
+    {
+        if (!$this->isIconPickerRequest()) {
+            return;
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode($this->getIconPickerData((string)$this->wire('input')->get('font')));
+        exit;
+    }
+
+    /**
+     * Check if the current request is an AJAX request of the icon picker of this module
+     * @return bool
+     */
+    protected function isIconPickerRequest():bool
+    {
+        $input = $this->wire('input');
+        return $input->get('jkip_icons') !== null && $input->get('name') === $this->className();
+    }
+
+    /**
+     * Get the data for the icon picker: url of the icon font and all icons with name and unicode
+     * Only fonts that are stored inside the font list of the module can be used - for all other values
+     * (fe a manipulated path to another file) FontAwesome 4.7 of ProcessWire is used.
+     * @param string $font - url of the icon font (empty string = FontAwesome 4.7)
+     * @return array
+     */
+    protected function getIconPickerData(string $font):array
+    {
+        if ($font !== '' && !array_key_exists($font, $this->getFontFiles())) {
+            $font = '';
+        }
+        return [
+            'font' => $font,
+            'url' => $this->getIconFontBrowserUrl($font),
+            'icons' => $this->getIconList($font)
+        ];
+    }
+
+    /**
+     * Check if most characters of a TrueTypeFont are inside the Unicode Private Use Areas (typical for icon fonts)
+     * @param string $path - absolute path to the font file
+     * @return bool
+     */
+    protected function hasMostlyPrivateUseCharacters(string $path):bool
+    {
+        [$pua, $total] = $this->countCharacters($path);
+        return $pua >= self::ICON_FONT_MIN_PUA_CHARS && $total > 0 && ($pua / $total) >= self::ICON_FONT_MIN_PUA_SHARE;
+    }
+
+    /**
+     * Count the characters of a TrueTypeFont inside the Unicode Private Use Areas
+     * (U+E000-U+F8FF, U+F0000-U+FFFFD and U+100000-U+10FFFD) and all characters of the font
+     * @param string $path - absolute path to the font file
+     * @return array - [number of private use characters, number of all characters]
+     */
+    protected function countCharacters(string $path):array
+    {
+        $cmap = $this->readFontTable($path, 'cmap');
+        if ($cmap === null || strlen($cmap) < 4) {
+            return [0, 0];
+        }
+        $ranges = [[0xE000, 0xF8FF], [0xF0000, 0xFFFFD], [0x100000, 0x10FFFD]];
+        $countRange = function (int $start, int $end) use ($ranges):int {
+            $count = 0;
+            foreach ($ranges as [$from, $to]) {
+                $count += max(0, min($end, $to) - max($start, $from) + 1);
+            }
+            return $count;
+        };
+
+        // collect the offsets of the Unicode subtables (format 4 or 12)
+        $numTables = unpack('n', substr($cmap, 2, 2))[1];
+        $best = [0, 0];
+        for ($i = 0; $i < $numTables; $i++) {
+            $record = substr($cmap, 4 + $i * 8, 8);
+            if (strlen($record) < 8) {
+                break;
+            }
+            $rec = unpack('nplatform/nencoding/Noffset', $record);
+            if (!in_array($rec['platform'], [0, 3], true) || $rec['offset'] + 4 > strlen($cmap)) {
+                continue;
+            }
+            $format = unpack('n', substr($cmap, $rec['offset'], 2))[1];
+            $count = 0;
+            $total = 0;
+            if ($format === 4) {
+                $segCount = intdiv(unpack('n', substr($cmap, $rec['offset'] + 6, 2))[1], 2);
+                $endCodes = $rec['offset'] + 14;
+                $startCodes = $endCodes + 2 * $segCount + 2;
+                if ($startCodes + 2 * $segCount > strlen($cmap)) {
+                    continue;
+                }
+                for ($seg = 0; $seg < $segCount; $seg++) {
+                    $end = unpack('n', substr($cmap, $endCodes + 2 * $seg, 2))[1];
+                    $start = unpack('n', substr($cmap, $startCodes + 2 * $seg, 2))[1];
+                    if ($end === 0xFFFF && $start === 0xFFFF) {
+                        continue;
+                    }
+                    $count += $countRange($start, $end);
+                    $total += max(0, $end - $start + 1);
+                }
+            } else if ($format === 12) {
+                if ($rec['offset'] + 16 > strlen($cmap)) {
+                    continue;
+                }
+                $numGroups = unpack('N', substr($cmap, $rec['offset'] + 12, 4))[1];
+                for ($g = 0; $g < $numGroups; $g++) {
+                    $group = substr($cmap, $rec['offset'] + 16 + $g * 12, 12);
+                    if (strlen($group) < 12) {
+                        break;
+                    }
+                    $grp = unpack('Nstart/Nend', substr($group, 0, 8));
+                    $count += $countRange($grp['start'], $grp['end']);
+                    $total += max(0, $grp['end'] - $grp['start'] + 1);
+                }
+            }
+            // use the subtable with the most characters
+            if ($total > $best[1]) {
+                $best = [$count, $total];
+            }
+        }
+        return $best;
+    }
+
+    /**
+     * Read the font family name from the name table of a TrueTypeFont file
+     * @param string $path - absolute path to the font file
+     * @return string - the family name or an empty string if it cannot be read
+     */
+    protected function getFontFamilyName(string $path):string
+    {
+        $data = $this->readFontTable($path, 'name');
+        if ($data === null || strlen($data) < 6) {
+            return '';
+        }
+        $names = [];
+        $info = unpack('nformat/ncount/nstringOffset', substr($data, 0, 6));
+        for ($r = 0; $r < $info['count']; $r++) {
+            $record = substr($data, 6 + $r * 12, 12);
+            if (strlen($record) < 12) {
+                break;
+            }
+            $rec = unpack('nplatform/nencoding/nlanguage/nnameID/nlength/noffset', $record);
+            // 1 = font family, 4 = full font name, 16 = typographic family
+            if (!in_array($rec['nameID'], [1, 4, 16], true)) {
+                continue;
+            }
+            $string = substr($data, $info['stringOffset'] + $rec['offset'], $rec['length']);
+            if ($rec['platform'] === 0 || $rec['platform'] === 3) {
+                // UTF-16BE - keep ASCII characters only (sufficient for the check)
+                $string = implode('', array_map(function ($pair) {
+                    return (strlen($pair) === 2 && $pair[0] === "\0") ? $pair[1] : '';
+                }, str_split($string, 2)));
+            }
+            $names[] = $string;
+        }
+        return trim(implode(' ', array_unique(array_filter($names))));
+    }
+
+    /**
      * Create an array of all ttf files for the select options
      * @return array - returns each array item in the format ['font-file-name' => 'font name']
      */
     private function createFontFamilySelect():array
     {
         $selectOptions = [];
-        foreach ($this->getFontFiles() as $k => $v) {
+        foreach ($this->getTextFontFiles() as $k => $v) {
             $selectOptions[$k] = ucwords($v);
         }
         return $selectOptions;
@@ -826,12 +1548,580 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     protected function getAllCustomFonts():array
     {
-        $result = $this->wire('files')->find($this->pathToCustomFonts, ['extensions' => 'ttf', 'TTF']);
+        $result = $this->wire('files')->find($this->pathToCustomFonts, ['extensions' => ['ttf', 'css', 'codepoints']]);
         $fonts = [];
         foreach ($result as $path) {
             $fonts[$path] = pathinfo($path, PATHINFO_BASENAME);
         }
         return $fonts;
+    }
+
+    /**
+     * Set the icon of the placeholder image
+     * You can enter the name of a FontAwesome 4.7 icon (fe "user" or "fa-user"), the unicode of the
+     * icon (fe "f007", "\f007", "U+F007" or "&#xf007;") or the icon character itself.
+     * If you use a custom icon font (setIconFont()), you have to enter the unicode.
+     * Calling this method without a value (or with an empty string) removes the icon.
+     * @param string|null $icon
+     * @return self
+     * @throws Exception
+     */
+    public function setIcon(?string $icon = null):self
+    {
+        $icon = trim((string)$icon);
+        if ($icon !== '' && $this->resolveIcon($icon) === null) {
+            throw new Exception(sprintf($this->_('The icon %s was not found.'), $icon));
+        }
+        $this->input_icon = $icon;
+        // an icon switches to a font icon, no value removes the icon
+        $this->input_icon_type = ($icon !== '') ? 'font' : 'none';
+        return $this;
+    }
+
+    /**
+     * Set the type of the icon: none (no icon), font (icon of an icon font) or image
+     * Normally you do not need this method, because setIcon() and setIconImage() set the type automatically.
+     * @param string $type
+     * @return self
+     * @throws Exception
+     */
+    public function setIconType(string $type):self
+    {
+        $type = strtolower(trim($type));
+        if (!in_array($type, self::ICON_TYPES, true)) {
+            throw new Exception(sprintf($this->_('The icon type %s is not valid. Possible values are: %s.'),
+                $type, implode(', ', self::ICON_TYPES)));
+        }
+        $this->input_icon_type = $type;
+        return $this;
+    }
+
+    /**
+     * Get the type of the icon: none, font or image
+     * @return string
+     */
+    public function getIconType():string
+    {
+        return in_array($this->input_icon_type, self::ICON_TYPES, true) ? $this->input_icon_type : 'none';
+    }
+
+    /**
+     * Use an image (fe your logo) as icon
+     * You can enter the path to the image file (absolute or relative to the root of your site), its url
+     * or a ProcessWire image (Pageimage, fe $page->images->first()). Supported formats: PNG, WebP and GIF
+     * (only formats that support transparency - JPG is not supported).
+     * Images with a transparent background (PNG, WebP) are recommended.
+     * The size of the image is set with setIconSize() (longer side of the image).
+     * Calling this method without a value removes the icon.
+     * @param string|Pagefile|null $image
+     * @return self
+     * @throws Exception
+     */
+    public function setIconImage(string|Pagefile|null $image = null):self
+    {
+        if ($image === null || $image === '') {
+            $this->iconImagePath = '';
+            $this->input_icon_type = 'none';
+            return $this;
+        }
+        $path = ($image instanceof Pagefile) ? (string)$image->filename : $this->imageToPath((string)$image);
+        if ($path === '' || !$this->isValidIconImage($path)) {
+            throw new Exception(sprintf($this->_('The image %s does not exist or is not a supported image (PNG, WebP or GIF).'),
+                ($image instanceof Pagefile) ? $image->basename : (string)$image));
+        }
+        $this->iconImagePath = $path;
+        $this->input_icon_type = 'image';
+        return $this;
+    }
+
+    /**
+     * Colorize the image icon with the icon color (useful for single-colored images with a transparent background)
+     * @param bool $tint
+     * @return self
+     */
+    public function setIconImageTint(bool $tint = true):self
+    {
+        $this->input_icon_image_tint = $tint ? 1 : 0;
+        return $this;
+    }
+
+    /**
+     * Get the absolute path of the image icon (set via setIconImage() or selected inside the module configuration)
+     * @return string - empty string if no image is set
+     */
+    public function getIconImagePath():string
+    {
+        if ($this->iconImagePath !== '') {
+            return $this->iconImagePath;
+        }
+        return ($this->input_icon_image !== '') ? $this->url2path($this->input_icon_image) : '';
+    }
+
+    /**
+     * Convert a path or url of an image into an absolute path
+     * @param string $image
+     * @return string - empty string if the file does not exist
+     */
+    protected function imageToPath(string $image):string
+    {
+        $image = trim(str_replace('\\', '/', $image));
+        if ($image === '') {
+            return '';
+        }
+        if (is_file($image)) {
+            return $image; // absolute path
+        }
+        $path = $this->url2path($image); // url (fe /site/assets/files/1/logo.png) or path relative to the root
+        return is_file($path) ? $path : '';
+    }
+
+    /**
+     * Check if a file is an image that can be used as icon
+     * @param string $path
+     * @return bool
+     */
+    protected function isValidIconImage(string $path):bool
+    {
+        if (!is_file($path) || !is_readable($path)) {
+            return false;
+        }
+        $info = @getimagesize($path);
+        return is_array($info) && in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP], true);
+    }
+
+    /**
+     * Get all images uploaded inside the module configuration for the image icon
+     * @return array - url as key and file name as value
+     */
+    public function getIconImages():array
+    {
+        $dir = $this->getIconImagesPath();
+        $images = [];
+        if (is_dir($dir)) {
+            foreach ($this->wire('files')->find($dir, ['extensions' => self::ICON_IMAGE_EXTENSIONS, 'recursive' => false]) as $file) {
+                if ($this->isValidIconImage($file)) {
+                    $images[$this->pwPath2url($file)] = basename($file);
+                }
+            }
+        }
+        asort($images, SORT_NATURAL | SORT_FLAG_CASE);
+        return $images;
+    }
+
+    /**
+     * Get the path of the folder for the uploaded icon images
+     * @return string
+     */
+    protected function getIconImagesPath():string
+    {
+        return $this->pathToCustomFonts . 'images/';
+    }
+
+    /**
+     * Load the image icon, scale it to the icon size (longer side) and colorize it if set
+     * @return \GdImage|null
+     */
+    protected function loadIconImage():?\GdImage
+    {
+        $path = $this->getIconImagePath();
+        if ($path === '' || !$this->isValidIconImage($path)) {
+            return null;
+        }
+        $source = @imagecreatefromstring((string)file_get_contents($path));
+        if (!$source) {
+            return null;
+        }
+        if (!imageistruecolor($source)) {
+            imagepalettetotruecolor($source);
+        }
+        imagesavealpha($source, true);
+
+        // scale the image so that the longer side has the size of the icon
+        $srcWidth = imagesx($source);
+        $srcHeight = imagesy($source);
+        $size = max(1, $this->getIconSize());
+        $scale = $size / max($srcWidth, $srcHeight);
+        $newWidth = max(1, (int)round($srcWidth * $scale));
+        $newHeight = max(1, (int)round($srcHeight * $scale));
+
+        $icon = imagecreatetruecolor($newWidth, $newHeight);
+        imagealphablending($icon, false);
+        imagesavealpha($icon, true);
+        imagefill($icon, 0, 0, imagecolorallocatealpha($icon, 0, 0, 0, 127));
+        imagecopyresampled($icon, $source, 0, 0, 0, 0, $newWidth, $newHeight, $srcWidth, $srcHeight);
+
+        if ($this->input_icon_image_tint) {
+            $this->colorizeImage($icon, $this->getIconColor());
+        }
+        return $icon;
+    }
+
+    /**
+     * Replace the color of all pixels of an image with one color and keep the transparency
+     * @param \GdImage $image
+     * @param string $hexColor
+     * @return void
+     */
+    protected function colorizeImage(\GdImage $image, string $hexColor):void
+    {
+        $color = $this->normalizeHexColor($hexColor) ?: '#666666';
+        [$r, $g, $b] = sscanf($color, '#%02x%02x%02x');
+        imagealphablending($image, false);
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $colors = [];
+        for ($x = 0; $x < $width; $x++) {
+            for ($y = 0; $y < $height; $y++) {
+                $alpha = (imagecolorat($image, $x, $y) >> 24) & 0x7F;
+                $colors[$alpha] ??= imagecolorallocatealpha($image, (int)$r, (int)$g, (int)$b, $alpha);
+                imagesetpixel($image, $x, $y, $colors[$alpha]);
+            }
+        }
+    }
+
+    /**
+     * Draw the image icon with an optional shadow (created from the shape of the image)
+     * @param \GdImage $image - the placeholder image
+     * @param \GdImage $icon - the prepared image icon
+     * @param int $x - left position of the icon
+     * @param int $y - top position of the icon
+     * @param string|null $shadowColor - hexadecimal color of the shadow or null for no shadow
+     * @return void
+     */
+    protected function drawIconImage(\GdImage $image, \GdImage $icon, int $x, int $y, ?string $shadowColor):void
+    {
+        imagealphablending($image, true);
+        $width = imagesx($icon);
+        $height = imagesy($icon);
+        if ($shadowColor !== null) {
+            $shadow = imagecreatetruecolor($width, $height);
+            imagealphablending($shadow, false);
+            imagesavealpha($shadow, true);
+            imagecopy($shadow, $icon, 0, 0, 0, 0, $width, $height);
+            $this->colorizeImage($shadow, $shadowColor);
+            imagealphablending($shadow, true);
+            imagecopy($image, $shadow, $x + $this->getXOffset(), $y + $this->getYOffset(), 0, 0, $width, $height);
+        }
+        imagecopy($image, $icon, $x, $y, 0, 0, $width, $height);
+    }
+
+    /**
+     * Get the icon (name or unicode) of the placeholder image
+     * @return string
+     */
+    public function getIcon():string
+    {
+        return $this->input_icon;
+    }
+
+    /**
+     * Set the size of the icon in px
+     * @param int $size
+     * @return self
+     */
+    public function setIconSize(int $size):self
+    {
+        if ($size > 0) {
+            $this->input_icon_size = $size;
+        }
+        return $this;
+    }
+
+    /**
+     * Get the size of the icon
+     * @return int
+     */
+    public function getIconSize():int
+    {
+        return (int)$this->input_icon_size;
+    }
+
+    /**
+     * Set the color of the icon
+     * If no color is set (null or empty string), the text color will be used
+     * @param string|null $iconColor
+     * @return self
+     * @throws Exception
+     */
+    public function setIconColor(?string $iconColor = null):self
+    {
+        $this->input_icon_color = $this->sanitizeHex($iconColor);
+        return $this;
+    }
+
+    /**
+     * Get the color of the icon (falls back to the text color)
+     * @return string
+     */
+    public function getIconColor():string
+    {
+        $color = $this->normalizeHexColor($this->input_icon_color);
+        return $color ?: $this->getTextColor();
+    }
+
+    /**
+     * Set the position of the icon relative to the text: top, bottom, left or right
+     * @param string $position
+     * @return self
+     * @throws Exception
+     */
+    public function setIconPosition(string $position):self
+    {
+        $position = strtolower(trim($position));
+        if (!in_array($position, self::ICON_POSITIONS, true)) {
+            throw new Exception(sprintf($this->_('The icon position %s is not valid. Possible values are: %s.'),
+                $position, implode(', ', self::ICON_POSITIONS)));
+        }
+        $this->input_icon_position = $position;
+        return $this;
+    }
+
+    /**
+     * Get the position of the icon relative to the text
+     * @return string
+     */
+    public function getIconPosition():string
+    {
+        return in_array($this->input_icon_position, self::ICON_POSITIONS, true) ? $this->input_icon_position : 'top';
+    }
+
+    /**
+     * Set the space between icon and text in px
+     * @param int $spacing
+     * @return self
+     */
+    public function setIconSpacing(int $spacing):self
+    {
+        if ($spacing >= 0) {
+            $this->input_icon_spacing = $spacing;
+        }
+        return $this;
+    }
+
+    /**
+     * Get the space between icon and text in px
+     * @return int
+     */
+    public function getIconSpacing():int
+    {
+        return max(0, (int)$this->input_icon_spacing);
+    }
+
+    /**
+     * Use another icon font instead of FontAwesome 4.7
+     * The font must be one of the TrueTypeFonts found inside the project (fe uploaded inside the module configuration).
+     * Calling this method without a value switches back to FontAwesome 4.7 of ProcessWire.
+     * @param string|null $fontfamily - file name of the font (fe "bootstrap-icons.ttf" or "bootstrap-icons")
+     * @return self
+     * @throws Exception
+     */
+    public function setIconFont(?string $fontfamily = null):self
+    {
+        $fontfamily = strtolower(trim((string)$fontfamily));
+        if ($fontfamily === '') {
+            $this->input_icon_font = '';
+            return $this;
+        }
+        if (!str_ends_with($fontfamily, '.ttf')) {
+            $fontfamily .= '.ttf';
+        }
+        $key = $this->findFontKey($fontfamily, false);
+        if ($key === null) {
+            // start a new site search and try it once more
+            $this->searchAndSave();
+            $key = $this->findFontKey($fontfamily, false);
+        }
+        if ($key === null) {
+            throw new Exception(sprintf($this->_('The font %s does not exist! Please select another one or check if your spelling is wrong and causes this error. Possible fonts to select are: %s.'),
+                $fontfamily, implode(', ', $this->getIconFontFiles())));
+        }
+        $this->input_icon_font = $key;
+        return $this;
+    }
+
+    /**
+     * Get the url of the icon font (empty string = FontAwesome 4.7 of ProcessWire)
+     * @return string
+     */
+    public function getIconFont():string
+    {
+        return $this->input_icon_font;
+    }
+
+    /**
+     * Get the absolute path to the default icon font (FontAwesome 4.7 shipped with ProcessWire)
+     * @return string
+     */
+    protected function getDefaultIconFontPath():string
+    {
+        return $this->wire('config')->paths->root . 'wire/templates-admin/styles/font-awesome/fonts/fontawesome-webfont.ttf';
+    }
+
+    /**
+     * Get the absolute path to the icon font
+     * Falls back to FontAwesome 4.7 if the selected icon font does not exist (anymore)
+     * @param string|null $fontUrl - url of the icon font (null = the current icon font)
+     * @return string
+     */
+    protected function getIconFontPath(?string $fontUrl = null):string
+    {
+        $fontUrl = $fontUrl ?? $this->input_icon_font;
+        if ($fontUrl !== '') {
+            $path = $this->url2path($fontUrl);
+            if (is_file($path)) {
+                return $path;
+            }
+        }
+        return $this->getDefaultIconFontPath();
+    }
+
+    /**
+     * Get all icon names of an icon font with their unicode (fe ['user' => 'f007', 'fa-user' => 'f007'])
+     * The names are read from the CSS file (or the .codepoints file) that belongs to the font.
+     * For FontAwesome 4.7 of ProcessWire, the CSS file shipped with ProcessWire is used.
+     * @param string|null $fontUrl - url of the icon font (null = the current icon font, '' = FontAwesome 4.7)
+     * @return array
+     */
+    public function getIconNames(?string $fontUrl = null):array
+    {
+        $fontPath = $this->getIconFontPath($fontUrl);
+        if (!isset(self::$iconMaps[$fontPath])) {
+            $map = [];
+            foreach ($this->findIconNameFiles($fontPath) as $file) {
+                $map += $this->parseIconNameFile($file);
+            }
+            self::$iconMaps[$fontPath] = $map;
+        }
+        return self::$iconMaps[$fontPath];
+    }
+
+    /**
+     * Find the files (CSS or .codepoints) that contain the icon names of an icon font
+     * Searched are the folder of the font, the parent folder and "css" folders next to them.
+     * First choice: files with the same name as the font (fe bootstrap-icons.css for bootstrap-icons.ttf),
+     * second choice: CSS files that reference the font file (fe all.css of FontAwesome 6).
+     * Other CSS files are not used, because they may belong to another icon font inside the same folder.
+     * @param string $fontPath
+     * @return array
+     */
+    protected function findIconNameFiles(string $fontPath):array
+    {
+        $fontDir = dirname($fontPath);
+        $parentDir = dirname($fontDir);
+        $stem = strtolower(pathinfo($fontPath, PATHINFO_FILENAME));
+        $dirs = array_unique([$fontDir, $fontDir . '/css', $parentDir, $parentDir . '/css']);
+
+        $sameName = $referencing = [];
+        foreach ($dirs as $dir) {
+            if (!is_dir($dir)) {
+                continue;
+            }
+            foreach (array_merge(glob($dir . '/*.css') ?: [], glob($dir . '/*.codepoints') ?: []) as $file) {
+                if (str_ends_with(strtolower($file), '.min.css') || filesize($file) > 5242880) {
+                    continue; // skip minified duplicates and very large files
+                }
+                $fileStem = strtolower(pathinfo($file, PATHINFO_FILENAME));
+                if ($fileStem === $stem) {
+                    $sameName[] = $file;
+                } else if (str_ends_with(strtolower($file), '.css')
+                    && str_contains(strtolower((string)file_get_contents($file)), $stem)) {
+                    $referencing[] = $file;
+                }
+            }
+        }
+        return array_merge($sameName, $referencing);
+    }
+
+    /**
+     * Read the icon names from a CSS file (fe .bi-camera::before { content: "\f220"; } or .fa-camera { --fa: "\f030"; })
+     * or from a .codepoints file (lines in the format "camera e3af")
+     * @param string $file
+     * @return array - icon names as key (with and without prefix) and the unicode as value
+     */
+    protected function parseIconNameFile(string $file):array
+    {
+        $content = (string)file_get_contents($file);
+        $map = [];
+        if (str_ends_with(strtolower($file), '.codepoints')) {
+            if (preg_match_all('/^\s*([a-z0-9_-]+)\s+([0-9a-f]{2,6})\s*$/mi', $content, $matches, PREG_SET_ORDER)) {
+                foreach ($matches as $match) {
+                    $map[strtolower($match[1])] = strtolower($match[2]);
+                }
+            }
+            return $map;
+        }
+        $content = (string)preg_replace('#/\*.*?\*/#s', '', $content); // remove comments
+        $selector = '\.[a-z0-9_-]+(?:::?before)?';
+        $pattern = '/((?:' . $selector . '\s*,\s*)*' . $selector . ')\s*\{[^}]*?(?:content|--[a-z0-9-]+)\s*:\s*["\']\\\\([0-9a-f]{2,6})["\']/i';
+        if (preg_match_all($pattern, $content, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $match) {
+                preg_match_all('/\.([a-z0-9_-]+)/i', $match[1], $names);
+                foreach ($names[1] as $name) {
+                    $name = strtolower($name);
+                    $code = strtolower($match[2]);
+                    // full class name (fe "bi-camera")
+                    if (!isset($map[$name])) {
+                        $map[$name] = $code;
+                    }
+                    // name without prefix (fe "camera")
+                    $pos = strpos($name, '-');
+                    if ($pos !== false) {
+                        $short = substr($name, $pos + 1);
+                        if ($short !== '' && !isset($map[$short])) {
+                            $map[$short] = $code;
+                        }
+                    }
+                }
+            }
+        }
+        return $map;
+    }
+
+    /**
+     * Convert a hexadecimal unicode into the UTF-8 character
+     * @param string $hex
+     * @return string|null
+     */
+    protected function unicodeToChar(string $hex):?string
+    {
+        $codepoint = hexdec($hex);
+        if (!is_int($codepoint) || $codepoint < 32 || $codepoint > 0x10FFFF || ($codepoint >= 0xD800 && $codepoint <= 0xDFFF)) {
+            return null;
+        }
+        $char = html_entity_decode('&#x' . dechex($codepoint) . ';', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return ($char !== '' && !str_starts_with($char, '&#x')) ? $char : null;
+    }
+
+    /**
+     * Convert an icon name or unicode into the character that will be drawn
+     * @param string $icon
+     * @return string|null - the icon character or null if the icon was not found
+     */
+    protected function resolveIcon(string $icon, ?string $fontUrl = null):?string
+    {
+        $icon = trim($icon);
+        if ($icon === '') {
+            return null;
+        }
+        // unicode notation with prefix: \f007, U+F007, &#xf007;, 0xf007
+        if (preg_match('/^(?:\\\\|u\+|&#x|0x)([0-9a-f]{2,6});?$/i', $icon, $match)) {
+            return $this->unicodeToChar($match[1]);
+        }
+        // icon name - checked before the plain unicode, because names like "feed" are valid hex values too
+        $name = strtolower($icon);
+        $map = $this->getIconNames($fontUrl);
+        if (isset($map[$name])) {
+            return $this->unicodeToChar($map[$name]);
+        }
+        // plain unicode notation: f007
+        if (preg_match('/^[0-9a-f]{4,6}$/i', $icon)) {
+            return $this->unicodeToChar($icon);
+        }
+        // a single character (fe the icon itself copied from a character map)
+        if (preg_match('/^.$/su', $icon)) {
+            return $icon;
+        }
+        return null;
     }
 
     /**
@@ -862,74 +2152,195 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     public function render(bool $tag = false):string
     {
-
-        if (empty($this->getHeight())) {
-            $this->setHeight($this->getWidth()); // make squared image
+        try {
+            return $this->renderImage($tag);
+        } finally {
+            // the module is singular: reset all values set via setter methods to the global config values,
+            // so they will not be taken over by the next placeholder image
+            $this->resetSettings();
         }
+    }
+
+    /**
+     * Allocate a color from a hexadecimal color string
+     * @param \GdImage $image
+     * @param string $hexColor
+     * @param string $fallback - color that will be used if $hexColor is not valid
+     * @return int
+     */
+    protected function allocateColor(\GdImage $image, string $hexColor, string $fallback = '#666666'):int
+    {
+        $color = $this->normalizeHexColor($hexColor);
+        if (!$color) {
+            $color = $fallback;
+        }
+        [$r, $g, $b] = sscanf($color, '#%02x%02x%02x');
+        return (int)imagecolorallocate($image, (int)$r, (int)$g, (int)$b);
+    }
+
+    /**
+     * Draw a string (text or icon) with an optional shadow
+     * @param \GdImage $image
+     * @param float $size
+     * @param int $x
+     * @param int $y
+     * @param string $color
+     * @param int|null $shadowColor - allocated shadow color or null for no shadow
+     * @param string $fontFile
+     * @param string $string
+     * @return void
+     */
+    protected function drawString(\GdImage $image, float $size, int $x, int $y, string $color, ?int $shadowColor, string $fontFile, string $string):void
+    {
+        if ($shadowColor !== null) {
+            imagettftext($image, $size, 0, $x + $this->getXOffset(), $y + $this->getYOffset(), $shadowColor, $fontFile, $string);
+        }
+        imagettftext($image, $size, 0, $x, $y, $this->allocateColor($image, $color), $fontFile, $string);
+    }
+
+    /**
+     * Create the image and return the image src or the complete image tag
+     * @param bool $tag
+     * @return string
+     * @throws WireException
+     */
+    protected function renderImage(bool $tag):string
+    {
+        $width = max(1, $this->getWidth());
+        $height = max(1, $this->getHeight());
 
         // Create the image
-        $image = imagecreatetruecolor($this->getWidth(), $this->getHeight());
+        $image = imagecreatetruecolor($width, $height);
 
         // Set the background color of image
-        if ($this->getBackgroundColor()) {
-            list($r, $g, $b) = sscanf($this->getBackgroundColor(), '#%02x%02x%02x');
-            $background_color = imagecolorallocate($image, $r, $g, $b);
+        $backgroundColor = (string)$this->getBackgroundColor();
+        if ($this->normalizeHexColor($backgroundColor)) {
+            $background_color = $this->allocateColor($image, $backgroundColor);
             // Fill background with above selected color
-            imagefilledrectangle($image, 0, 0, $this->getWidth(), $this->getHeight(), $background_color);
+            imagefilledrectangle($image, 0, 0, $width - 1, $height - 1, $background_color);
         } else {
             // Transparent Background
             imagealphablending($image, false);
             $transparency = imagecolorallocatealpha($image, 0, 0, 0, 127);
             imagefill($image, 0, 0, $transparency);
             imagesavealpha($image, true);
+            imagealphablending($image, true);
         }
 
-        if (!is_null($this->input_text)) {
-            // set the text color for the image text
-            list($r, $g, $b) = sscanf($this->getTextColor(), '#%02x%02x%02x');
-            $text_color = imagecolorallocate($image, $r, $g, $b);
+        // prepare the text
+        $text = $this->getText();
+        $fontFile = $this->getFontFamily(true);
+        $textBox = null;
+        if ($text !== null && $text !== ''
+            && array_key_exists($this->getFontFamily(), $this->getTextFontFiles())
+            && is_file($fontFile)) {
+            $coordinates = imagettfbbox($this->getFontSize(), 0, $fontFile, $text);
+            if ($coordinates !== false) {
+                $textBox = $coordinates;
+            }
+        }
 
-            if (array_key_exists($this->getFontFamily(), $this->getFontFiles())) {
-                if ($this->getText()) {
-                    $text = $this->getText();
-
-                    // get the coordinates for width and height of the text in pixel
-                    $coordinates = imagettfbbox($this->getFontSize(), 0, $this->getFontFamily(true), $text);
-
-                    // Center text horizontally
-                    $center = ceil($this->getWidth() / 2);
-                    $x = (int)($center - (ceil($coordinates[4] / 2)));
-
-                    // Center text vertically
-                    $center = ceil($this->getHeight() / 2);
-                    $y = (int)($center - (ceil($coordinates[7] / 2)));
-                    if ($this->getShadowColor()) {
-                        // Draw the shadow for the text if set
-                        list($rs, $gs, $bs) = sscanf($this->getShadowColor(), '#%02x%02x%02x');
-                        $shadow_color = imagecolorallocate($image, $rs, $gs, $bs);
-                        imagettftext($image, $this->getFontSize(), 0, $x + $this->getXOffset(),
-                            $y + $this->getYOffset(), $shadow_color, $this->getFontFamily(true), $text);
-                    }
-
-                    // Draw text string
-                    imagettftext($image, $this->getFontSize(), 0, $x, $y, $text_color, $this->getFontFamily(true),
-                        $text);
+        // prepare the icon (font icon or image)
+        $iconType = $this->getIconType();
+        $iconChar = null;
+        $iconFile = '';
+        $iconBox = null; // bounding box of a font icon
+        $iconImage = null; // prepared image icon (GdImage)
+        $iconWidth = $iconHeight = 0;
+        if ($iconType === 'font') {
+            $iconChar = ($this->getIcon() !== '') ? $this->resolveIcon($this->getIcon()) : null;
+            $iconFile = $this->getIconFontPath();
+            if ($iconChar !== null && is_file($iconFile)) {
+                $coordinates = imagettfbbox($this->getIconSize(), 0, $iconFile, $iconChar);
+                if ($coordinates !== false) {
+                    $iconBox = $coordinates;
+                    $iconWidth = $iconBox[2] - $iconBox[0];
+                    $iconHeight = $iconBox[1] - $iconBox[7];
                 }
+            }
+        } else if ($iconType === 'image') {
+            $iconImage = $this->loadIconImage();
+            if ($iconImage !== null) {
+                $iconWidth = imagesx($iconImage);
+                $iconHeight = imagesy($iconImage);
+            }
+        }
+        $hasIcon = ($iconBox !== null || $iconImage !== null);
+
+        $shadowColor = (string)$this->getShadowColor();
+        $shadow_color = $this->normalizeHexColor($shadowColor) ? $this->allocateColor($image, $shadowColor) : null;
+
+        if (!$hasIcon) {
+            if ($textBox !== null) {
+                // text only: center text horizontally and vertically (same as in previous versions)
+                $x = (int)(ceil($width / 2) - ceil($textBox[4] / 2));
+                $y = (int)(ceil($height / 2) - ceil($textBox[7] / 2));
+                $this->drawString($image, $this->getFontSize(), $x, $y, $this->getTextColor(), $shadow_color, $fontFile, $text);
+            }
+        } else {
+            // sizes of the text (height above the baseline like in previous versions)
+            $textWidth = $textBox ? ($textBox[2] - $textBox[0]) : 0;
+            $textHeight = $textBox ? -$textBox[7] : 0;
+            $gap = $textBox ? $this->getIconSpacing() : 0;
+
+            // calculate the upper left corner of the icon box and the text position
+            switch ($this->getIconPosition()) {
+                case 'left':
+                case 'right':
+                    $left = ($width - ($iconWidth + $gap + $textWidth)) / 2;
+                    if ($this->getIconPosition() === 'left') {
+                        $iconLeft = $left;
+                        $textLeft = $left + $iconWidth + $gap;
+                    } else {
+                        $textLeft = $left;
+                        $iconLeft = $left + $textWidth + $gap;
+                    }
+                    $iconTop = ($height - $iconHeight) / 2;
+                    $textX = $textLeft - ($textBox[0] ?? 0);
+                    $textY = ($height + $textHeight) / 2;
+                    break;
+                default: // top and bottom
+                    $top = ($height - ($iconHeight + $gap + $textHeight)) / 2;
+                    if ($this->getIconPosition() === 'bottom') {
+                        $textTop = $top;
+                        $iconTop = $top + $textHeight + $gap;
+                    } else {
+                        $iconTop = $top;
+                        $textTop = $top + $iconHeight + $gap;
+                    }
+                    $iconLeft = ($width - $iconWidth) / 2;
+                    $textX = ($width - $textWidth) / 2 - ($textBox[0] ?? 0);
+                    $textY = $textTop + $textHeight;
+            }
+
+            if ($iconBox !== null) {
+                // font icon: the glyph is drawn at its baseline
+                $iconX = $iconLeft - $iconBox[0];
+                $iconY = $iconTop - $iconBox[7];
+                $this->drawString($image, $this->getIconSize(), (int)round($iconX), (int)round($iconY),
+                    $this->getIconColor(), $shadow_color, $iconFile, (string)$iconChar);
+            } else {
+                // image icon
+                $this->drawIconImage($image, $iconImage, (int)round($iconLeft), (int)round($iconTop),
+                    $shadow_color !== null ? $shadowColor : null);
+            }
+            if ($textBox !== null) {
+                $this->drawString($image, $this->getFontSize(), (int)round($textX), (int)round($textY),
+                    $this->getTextColor(), $shadow_color, $fontFile, $text);
             }
         }
 
         ob_start();
         imagepng($image);
-        $contents = ob_get_contents();
-        ob_end_clean();
-
-        imagedestroy($image);
+        $contents = (string)ob_get_clean();
 
         $html = 'data:image/png;base64,' . base64_encode($contents);
-        $class = ($this->getCSSClass()) ? ' class="' . $this->getCSSClass() . '"' : '';
 
         if ($tag) {
-            $html = '<img' . $class . ' src="' . $html . '" width="' . $this->getWidth() . 'px" height="' . $this->getHeight() . 'px" alt="' . $this->getAltText() . '" />';
+            $sanitizer = $this->wire('sanitizer');
+            $cssClass = (string)$this->getCSSClass();
+            $class = ($cssClass !== '') ? ' class="' . $sanitizer->entities($cssClass) . '"' : '';
+            $html = '<img' . $class . ' src="' . $html . '" width="' . $width . '" height="' . $height . '" alt="' . $sanitizer->entities($this->getAltText()) . '" />';
         }
 
         return $html;
@@ -958,6 +2369,56 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
     }
 
     /**
+     * Get the inputfield type for the color fields of the module configuration
+     * If FieldtypeColorPicker or FieldtypeColor is installed, its inputfield will be used,
+     * otherwise the color picker of the browser (with an editable hexadecimal code).
+     * @return string - module name of the inputfield or "html5" for the color picker of the browser
+     */
+    protected function getColorInputfieldType():string
+    {
+        $modules = $this->wire('modules');
+        if ($modules->isInstalled('FieldtypeColorPicker') && $modules->isInstalled('InputfieldColorPicker')) {
+            return 'InputfieldColorPicker';
+        }
+        if ($modules->isInstalled('FieldtypeColor') && $modules->isInstalled('InputfieldColor')) {
+            return 'InputfieldColor';
+        }
+        return self::COLOR_INPUT_HTML5;
+    }
+
+    /**
+     * Prepare a color inputfield for the color picker of the browser (<input type="color">)
+     * The value is stored inside a hidden text field, the color picker, the text field for the hexadecimal code
+     * and the checkbox "No color" are only the user interface (see assets/jkimageplaceholder-iconpicker.js).
+     * @param Inputfield $f - the text field for the color value (name and value must be set)
+     * @param string $fieldtype - the inputfield type for colors (see getColorInputfieldType())
+     * @param bool $optional - true: the color can be empty (checkbox "No color" will be shown)
+     * @return void
+     */
+    protected function prepareColorInputfield(Inputfield $f, string $fieldtype, bool $optional):void
+    {
+        if ($fieldtype !== self::COLOR_INPUT_HTML5) {
+            return;
+        }
+        $sanitizer = $this->wire('sanitizer');
+        $value = (string)$this->normalizeHexColor((string)$f->attr('value'));
+        $f->attr('type', 'hidden');
+        $f->attr('value', $value);
+        $markup = '<div class="jkip-color" data-target="' . $sanitizer->entities($f->attr('id')) . '">'
+            . '<input type="color" class="jkip-color-input" value="' . $sanitizer->entities($value ?: '#000000') . '"'
+            . ' aria-label="' . $sanitizer->entities($f->label) . '">'
+            . '<input type="text" class="jkip-color-hex uk-input" value="' . $sanitizer->entities($value) . '"'
+            . ' maxlength="7" size="8" placeholder="#rrggbb" spellcheck="false" autocomplete="off"'
+            . ' aria-label="' . $sanitizer->entities($f->label . ' (Hex)') . '">';
+        if ($optional) {
+            $markup .= '<label class="jkip-color-none"><input type="checkbox" class="uk-checkbox"' . ($value === '' ? ' checked' : '') . '> '
+                . $sanitizer->entities($this->_('No color')) . '</label>';
+        }
+        $markup .= '</div>';
+        $f->prependMarkup($markup);
+    }
+
+    /**
      * Config input fields
      * @param InputfieldWrapper $inputfields
      * @return InputfieldWrapper
@@ -969,28 +2430,8 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
 
         $markup = InputfieldWrapper::getMarkup();
 
-        if (($this->wire('modules')->isInstalled('FieldtypeColor')) || ($this->wire('modules')->isInstalled('FieldtypeColorPicker'))) {
-
-            $options = [
-                'InputfieldText' => 'InputfieldText'
-            ];
-            if ($this->wire('modules')->isInstalled('FieldtypeColorPicker')) {
-                $options['InputfieldColorPicker'] = 'FieldtypeColorPicker';
-            }
-            if ($this->wire('modules')->isInstalled('FieldtypeColor')) {
-                $options['InputfieldColor'] = 'FieldtypeColor';
-            }
-
-            /* @var InputfieldSelect $f */
-            $f = $this->modules->get('InputfieldSelect');
-            $f->attr('id+name', 'input_module_color_inputfield');
-            $f->label = $this->_('Select the inputfield for colors');
-            $f->addOptions($options);
-            $f->notes = $this->_('Please select your preferred input type for color input fields.');
-            $f->value = $this->input_module_color_inputfield;
-            $f->required = true;
-            $inputfields->add($f);
-        }
+        // JavaScript for the icon picker, the image selection and the color picker of the browser
+        $this->wire('config')->scripts->add($this->wire('config')->urls->$this . 'assets/jkimageplaceholder-iconpicker.js?v=' . $this->getModuleInfo()['version']);
 
         $sizesFieldset = $this->wire('modules')->get('InputfieldFieldset');
         $sizesFieldset->label = $this->_('Global dimensions');
@@ -1040,30 +2481,35 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         $stylingFieldset->collapsed = true;
         $stylingFieldset->columnWidth = 100;
 
-        $fieldtype = $this->input_module_color_inputfield;
+        // inputfield for colors: a color picker module (if installed) or the color picker of the browser
+        $fieldtype = $this->getColorInputfieldType();
+        // the color picker of the browser uses a text field (hidden) for the value
+        $colorModule = ($fieldtype === self::COLOR_INPUT_HTML5) ? 'InputfieldText' : $fieldtype;
 
         /* @var Inputfield $f */
-        $f = $this->modules->get($fieldtype);
+        $f = $this->modules->get($colorModule);
         $f->value = $this->input_background_color;
         $f->swatch = $this->input_background_color;
         $f->attr('id+name', 'input_background_color');
         $f->label = $this->_('Default background color');
         $f->description = $this->_('Enter a default color for the image background in hexadecimal code (fe #dddddd).');
         $f->notes = $this->_('No color/transparent color means that the image has a transparent background.');
+        $this->prepareColorInputfield($f, $fieldtype, true);
         $stylingFieldset->add($f);
 
         /* @var Inputfield $f */
-        $f = $this->modules->get($fieldtype);
+        $f = $this->modules->get($colorModule);
         $f->value = $this->input_text_color;
         $f->swatch = $this->input_text_color;
         $f->attr('id+name', 'input_text_color');
         $f->label = $this->_('Default text color');
         $f->description = $this->_('Enter a default color for the text in hexadecimal code (fe #666666).');
         $f->required = true;
+        $this->prepareColorInputfield($f, $fieldtype, false);
         $stylingFieldset->add($f);
 
         /* @var Inputfield $f */
-        $f = $this->modules->get($fieldtype);
+        $f = $this->modules->get($colorModule);
         $f->value = $this->input_shadow_color;
         $f->swatch = $this->input_shadow_color;
         $f->attr('id+name', 'input_shadow_color');
@@ -1071,6 +2517,7 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         $f->description = $this->_('Enter a default color for the text shadow in hexadecimal code (fe #ddd).');
         $f->notes = $this->_('No color/transparent color means that text shadow is disabled.');
         $f->columnWidth = 34;
+        $this->prepareColorInputfield($f, $fieldtype, true);
         $stylingFieldset->add($f);
 
         /* @var InputfieldInteger $f */
@@ -1111,6 +2558,222 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         $f->collapsed = Inputfield::collapsedBlank;
         $inputfields->add($f);
 
+        // Icon settings
+        if (!is_dir($this->getIconImagesPath())) {
+            $this->wire('files')->mkdir($this->getIconImagesPath(), true);
+        }
+        $iconFieldset = $this->wire('modules')->get('InputfieldFieldset');
+        $iconFieldset->label = $this->_('Global icon settings');
+        $iconFieldset->collapsed = ($this->getIconType() === 'none') ? Inputfield::collapsedYes : Inputfield::collapsedNo;
+        $iconFieldset->columnWidth = 100;
+
+        /* @var InputfieldRadios $f */
+        $f = $this->modules->get('InputfieldRadios');
+        $f->attr('id+name', 'input_icon_type');
+        $f->label = $this->_('Icon type');
+        $f->description = $this->_('Select if the placeholder image should contain an icon of an icon font, an image (fe your logo) or no icon.');
+        $f->addOptions([
+            'none' => $this->_('No icon'),
+            'font' => $this->_('Icon of an icon font'),
+            'image' => $this->_('Image (fe logo)')
+        ]);
+        $f->optionColumns = 1;
+        $f->value = $this->getIconType();
+        $f->required = true;
+        $f->columnWidth = 100;
+        $iconFieldset->add($f);
+
+        /* @var InputfieldSelect $f */
+        $f = $this->modules->get('InputfieldSelect');
+        $f->attr('id+name', 'input_icon_font');
+        $f->showIf = 'input_icon_type=font';
+        $f->label = $this->_('Icon font');
+        $f->description = $this->_('Select the font for the icons. You can upload other icon fonts (fe Bootstrap Icons, Material Icons, Remix Icon, Tabler Icons) as TrueTypeFont below.');
+        $f->notes = $this->_('If you upload the CSS file (or the .codepoints file) of the icon font too, you can enter the names of the icons instead of the unicode.');
+        $f->addOption('', $this->_('FontAwesome 4.7 (shipped with ProcessWire)'));
+        foreach ($this->getIconFontOptions() as $value => $label) {
+            $f->addOption($value, $label);
+        }
+        $f->value = $this->input_icon_font;
+        $f->columnWidth = 100;
+        $iconFieldset->add($f);
+
+        /* @var InputfieldText $f */
+        $f = $this->modules->get('InputfieldText');
+        $f->attr('id+name', 'input_icon');
+        $f->showIf = 'input_icon_type=font';
+        $f->required = true;
+        $f->requiredIf = 'input_icon_type=font';
+        $f->label = $this->_('Default icon');
+        $f->description = $this->_('Enter the name of the icon (fe user, camera) or its unicode (fe f007). Leaving this field blank means a placeholder image without an icon.');
+        $iconNamesCount = count(array_unique($this->getIconNames()));
+        if ($this->input_icon_font === '') {
+            $f->notes = sprintf($this->_('All available icons can be found at %s.'), '[fontawesome.com/v4/icons](https://fontawesome.com/v4/icons/)');
+        } else if ($iconNamesCount) {
+            $f->notes = sprintf($this->_('Names for %d icons were found for the selected icon font.'), $iconNamesCount);
+        } else {
+            $f->notes = $this->_('No icon names were found for the selected icon font. Please use the unicode of the icon or upload the CSS file of the icon font.');
+        }
+        $f->value = $this->input_icon;
+        // icon picker with preview of the selected icon (see assets/jkimageplaceholder-iconpicker.js)
+        $iconChar = ($this->input_icon !== '') ? $this->resolveIcon($this->input_icon) : null;
+        $pickerData = [
+            'url' => $this->wire('config')->urls->admin . 'module/edit?name=' . $this->className() . '&jkip_icons=1',
+            'fontUrl' => $this->getIconFontBrowserUrl(),
+            'show' => $this->_('Show icons'),
+            'hide' => $this->_('Hide icons'),
+            'search' => $this->_('Search icons'),
+            'count' => $this->_('%1$d of %2$d icons'),
+            'limit' => $this->_('Only the first %d icons are shown - please use the search.'),
+            'empty' => $this->_('No icons found.'),
+            'error' => $this->_('The icons could not be loaded.')
+        ];
+        $sanitizer = $this->wire('sanitizer');
+        $f->appendMarkup('<div class="jkip-picker" data-jkip="' . $sanitizer->entities(json_encode($pickerData)) . '">'
+            . '<div class="jkip-preview" aria-hidden="true">' . ($iconChar !== null ? htmlspecialchars($iconChar, ENT_QUOTES, 'UTF-8') : '') . '</div>'
+            . '<button type="button" class="ui-button ui-state-default jkip-toggle"><span class="ui-button-text">' . $sanitizer->entities($pickerData['show']) . '</span></button>'
+            . '<div class="jkip-panel" hidden>'
+            . '<span class="jkip-search-wrap">'
+            . '<input type="search" class="jkip-search uk-input" placeholder="' . $sanitizer->entities($pickerData['search']) . '">'
+            . '<button type="button" class="jkip-clear" hidden title="' . $sanitizer->entities($this->_('Clear search')) . '" aria-label="' . $sanitizer->entities($this->_('Clear search')) . '">&times;</button>'
+            . '</span>'
+            . '<div class="jkip-info"></div>'
+            . '<div class="jkip-grid" role="listbox"></div>'
+            . '</div></div>');
+        $f->columnWidth = 100;
+        $iconFieldset->add($f);
+
+        /* @var InputfieldSelect $f */
+        $f = $this->modules->get('InputfieldSelect');
+        $f->attr('id+name', 'input_icon_position');
+        $f->showIf = 'input_icon_type!=none';
+        $f->label = $this->_('Icon position');
+        $f->addOptions([
+            'top' => $this->_('Above the text'),
+            'bottom' => $this->_('Below the text'),
+            'left' => $this->_('Left of the text'),
+            'right' => $this->_('Right of the text')
+        ]);
+        $f->value = $this->getIconPosition();
+        $f->required = true;
+        $f->columnWidth = 25;
+        $iconFieldset->add($f);
+
+        /* @var InputfieldInteger $f */
+        $f = $this->modules->get('InputfieldInteger');
+        $f->attr('id+name', 'input_icon_size');
+        $f->showIf = 'input_icon_type!=none';
+        $f->inputType = 'number';
+        $f->step = 1;
+        $f->min = 1;
+        $f->label = $this->_('Icon size');
+        $f->value = $this->input_icon_size;
+        $f->required = true;
+        $f->columnWidth = 25;
+        $iconFieldset->add($f);
+
+        /* @var InputfieldInteger $f */
+        $f = $this->modules->get('InputfieldInteger');
+        $f->attr('id+name', 'input_icon_spacing');
+        $f->showIf = 'input_icon_type!=none';
+        $f->inputType = 'number';
+        $f->step = 1;
+        $f->min = 0;
+        $f->label = $this->_('Space between icon and text');
+        $f->value = $this->input_icon_spacing;
+        $f->required = true;
+        $f->columnWidth = 25;
+        $iconFieldset->add($f);
+
+        /* @var Inputfield $f */
+        $f = $this->modules->get($colorModule);
+        $f->value = $this->input_icon_color;
+        $f->swatch = $this->input_icon_color;
+        $f->attr('id+name', 'input_icon_color');
+        $f->showIf = 'input_icon_type!=none';
+        $f->label = $this->_('Icon color');
+        $f->notes = $this->_('No color means that the text color will be used.') . ' ' . $this->_('Images are only colorized, if this is enabled below.');
+        $f->columnWidth = 25;
+        $this->prepareColorInputfield($f, $fieldtype, true);
+        $iconFieldset->add($f);
+
+        // image icon: select one of the uploaded images
+        $iconImages = $this->getIconImages();
+        /* @var InputfieldSelect $f */
+        $f = $this->modules->get('InputfieldSelect');
+        $f->attr('id+name', 'input_icon_image');
+        $f->label = $this->_('Default image');
+        $f->description = $this->_('Select the image for the placeholder image or upload a new image below. Images with a transparent background (PNG, WebP) are recommended.');
+        $f->notes = $this->_('The icon size is used for the longer side of the image. To get a sharp result, the image should be at least as large as the icon size.');
+        $f->addOptions($iconImages);
+        if ($this->input_icon_image !== '' && !isset($iconImages[$this->input_icon_image])) {
+            $f->addOption($this->input_icon_image, basename($this->input_icon_image));
+        }
+        $f->value = $this->input_icon_image;
+        $f->showIf = 'input_icon_type=image';
+        $f->required = true;
+        $f->requiredIf = 'input_icon_type=image';
+        if ($iconImages) {
+            // thumbnails of all uploaded images - click to select (see assets/jkimageplaceholder-iconpicker.js)
+            $gallery = '<div class="jkip-images" data-select="input_icon_image">';
+            foreach ($iconImages as $url => $name) {
+                $gallery .= '<button type="button" class="jkip-image" data-value="' . $sanitizer->entities($url) . '" title="' . $sanitizer->entities($name) . '">'
+                    . '<img src="' . $sanitizer->entities($url) . '" alt="" loading="lazy">'
+                    . '<span class="jkip-name">' . $sanitizer->entities($name) . '</span></button>';
+            }
+            $gallery .= '</div>';
+            $f->appendMarkup($gallery);
+        }
+        $f->columnWidth = 100;
+        $iconFieldset->add($f);
+
+        /* @var InputfieldCheckbox $f */
+        $f = $this->modules->get('InputfieldCheckbox');
+        $f->attr('id+name', 'input_icon_image_tint');
+        $f->label = $this->_('Colorize image');
+        $f->label2 = $this->_('Colorize the image with the icon color');
+        $f->notes = $this->_('Only useful for single-colored images with a transparent background (fe a black logo). All visible pixels get the icon color, the transparency is kept.');
+        $f->attr('checked', $this->input_icon_image_tint ? 'checked' : '');
+        $f->showIf = 'input_icon_type=image';
+        $f->columnWidth = 100;
+        $iconFieldset->add($f);
+
+        /** @var InputfieldFile $f */
+        $f = $this->modules->get('InputfieldFile');
+        $f->attr('id+name', 'input_icon_image_upload');
+        $f->label = $this->_('Upload new image');
+        $f->description = $this->_('Supported formats: PNG, WebP and GIF (formats with transparency).');
+        $f->notes = $this->_('The uploaded image can be selected as default image after saving the module configuration.');
+        $f->extensions = implode(' ', self::ICON_IMAGE_EXTENSIONS);
+        $f->maxFiles = 1;
+        $f->overwrite = true;
+        $f->descriptionRows = 0;
+        $f->destinationPath = $this->getIconImagesPath();
+        $f->showIf = 'input_icon_type=image';
+        $f->columnWidth = 100;
+        $iconFieldset->add($f);
+
+        if ($iconImages) {
+            /* @var InputfieldCheckboxes $f */
+            $f = $this->modules->get('InputfieldCheckboxes');
+            $f->attr('id+name', 'input_delete_icon_image');
+            $f->label = $this->_('Delete uploaded images');
+            foreach ($iconImages as $url => $name) {
+                $attributes = [];
+                $label = $name;
+                if ($url === $this->input_icon_image) {
+                    $attributes['disabled'] = 'disabled';
+                    $label .= ' (' . $this->_('Cannot be deleted, because this image is selected as default image') . ')';
+                }
+                $f->addOption($url, $label, $attributes);
+            }
+            $f->showIf = 'input_icon_type=image';
+            $f->collapsed = Inputfield::collapsedYes;
+            $f->columnWidth = 100;
+            $iconFieldset->add($f);
+        }
+
+        $inputfields->add($iconFieldset);
 
         /* @var InputfieldText $f */
         $f = $this->modules->get('InputfieldText');
@@ -1157,11 +2820,11 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
             if ($value == $this->input_font_family) {
                 $f->addOption($value, $label, [
                         'checked' => 'checked',
-                        'class' => 'font-option css-' . strtolower(pathinfo($label, PATHINFO_FILENAME))
+                        'class' => 'font-option css-' . $this->fontCssName($label)
                     ]);
             } else {
                 $f->addOption($value, $label,
-                    ['class' => 'font-option css-' . strtolower(pathinfo($label, PATHINFO_FILENAME))]);
+                    ['class' => 'font-option css-' . $this->fontCssName($label)]);
             }
         }
         $f->required = true;
@@ -1175,8 +2838,8 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         $f = $this->modules->get('InputfieldFile');
         $f->attr('id+name', 'input_font_upload');
         $f->label = $this->_('Upload new TrueTypeFonts');
-        $f->description = $this->_('Select the TrueTypeFont for the upload.');
-        $f->extensions = 'ttf';
+        $f->description = $this->_('Select the TrueTypeFont for the upload. For icon fonts you can upload the CSS file (or the .codepoints file) of the font too - this allows the usage of icon names.');
+        $f->extensions = 'ttf css codepoints';
         $f->maxFiles = 1;
         $f->overwrite = true;
         $f->descriptionRows = 0;
@@ -1195,9 +2858,9 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
             foreach ($this->getAllCustomFonts() as $value => $label) {
                 // check if the font is set as default font family. In this case set this checkbox to disabled
                 $attributes = [
-                    'class' => 'delete-font-option ' . strtolower(pathinfo($value, PATHINFO_FILENAME)),
+                    'class' => 'delete-font-option ' . $this->fontCssName($value),
                 ];
-                if ($this->pwPath2url($value) == $this->input_font_family) {
+                if ($this->pwPath2url($value) == $this->input_font_family || $this->pwPath2url($value) == $this->input_icon_font) {
                     $attributes['disabled'] = 'disabled';
                     // add additional hint after the label
                     $label = $label . ' (' . $this->_('Cannot be deleted, because this font is set as the default font inside the global font settings') . ')';
@@ -1227,6 +2890,9 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
             <pre><code>
             echo $modules->get('JkImagePlaceholder')
             ->setText('Test!')
+            ->setIcon('camera')
+            ->setIconSize(60)
+            ->setIconPosition('left')
             ->setCSSClass('placeholder-class')
             ->setAltText('My custom alt text for the image')
             ->setFontSize(30)
@@ -1260,12 +2926,12 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     public function ___install():void
     {
+        // check if GD lib with FreeType support (needed for TrueTypeFonts) is installed
+        if (!extension_loaded('gd') || !function_exists('imagettftext')) {
+            throw new WireException("PHP GD library with FreeType support is NOT installed on your web server");
+        }
         // create assets folder for CSS file
         $this->wire('files')->mkdir($this->wire('config')->paths->$this . 'assets/');
-        // check if GD lib is installed
-        if (!extension_loaded('gd') && function_exists('gd_info')) {
-            throw new WireException("PHP GD library is NOT installed on your web server");
-        }
         // run a system scan and find all TTF
         $fontfiles = $this->findAllFontfiles();
 
@@ -1280,8 +2946,8 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
         // create and save CSS file for the TTF
         $this->createCSSFile($fontfiles);
 
-        // create folder for uploaded custom fonts
-        $this->wire('files')->mkdir($this->wire('config')->paths->assets . 'files/JkImagePlaceholder/');
+        // create folder for uploaded custom fonts and images
+        $this->wire('files')->mkdir($this->wire('config')->paths->assets . 'files/JkImagePlaceholder/images/', true);
     }
 
     /**
@@ -1291,8 +2957,11 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
      */
     public function ___uninstall():void
     {
-        // delete assets directory with CSS file
-        $this->wire('files')->rmdir($this->wire('config')->paths->$this . 'assets/', true);
+        // delete the generated CSS file only - the assets folder contains files of the module too (fe the JavaScript of the icon picker)
+        $cssFile = $this->wire('config')->paths->$this . 'assets/jkimageplaceholderfont.css';
+        if (is_file($cssFile)) {
+            $this->wire('files')->unlink($cssFile);
+        }
         // delete custom font folder inside the assets dir
         $this->wire('files')->rmdir($this->wire('config')->paths->assets . 'files/JkImagePlaceholder/', true);
     }
@@ -1307,10 +2976,39 @@ class JkImagePlaceholder extends WireData implements Module, ConfigurableModule
     {
         // create assets folder for CSS file
         $this->wire('files')->mkdir($this->wire('config')->paths->$this . 'assets/');
-        // create folder for custom files
-        $this->wire('files')->mkdir($this->wire('config')->paths->assets . 'files/JKImagePlaceholder/');
-        // create and save CSS file for the TTF
-        $this->createCSSFile($this->font_files);
+        // create folder for custom files (fonts and images)
+        $this->wire('files')->mkdir($this->wire('config')->paths->assets . 'files/JkImagePlaceholder/images/', true);
+        // remove unknown values from the config data, which were stored by older versions
+        // (fe CSRF tokens or button values from the POST data)
+        $data = (array)$this->wire('modules')->getConfig($this);
+        $allowed = array_keys(self::getDefaultData());
+        $cleaned = [];
+        foreach ($data as $key => $value) {
+            if (in_array($key, $allowed, true) || str_starts_with((string)$key, 'input_text__')) {
+                $cleaned[$key] = $value;
+            }
+        }
+        foreach (self::INT_PROPERTIES as $name) {
+            if (isset($cleaned[$name])) {
+                $cleaned[$name] = (int)$cleaned[$name];
+            }
+        }
+        // icon type (new in 1.9.0): an entered icon means a font icon
+        if (!isset($cleaned['input_icon_type']) || !in_array($cleaned['input_icon_type'], self::ICON_TYPES, true)) {
+            $cleaned['input_icon_type'] = trim((string)($cleaned['input_icon'] ?? '')) !== '' ? 'font' : 'none';
+        }
+        foreach (self::COLOR_PROPERTIES as $name) {
+            if (isset($cleaned[$name])) {
+                $color = $this->normalizeHexColor((string)$cleaned[$name]);
+                $cleaned[$name] = $color ?? self::getDefaultData()[$name];
+            }
+        }
+        if ($cleaned !== $data) {
+            $this->wire('modules')->saveConfig($this, $cleaned);
+            $this->applyConfig($cleaned);
+        }
+        // create and save CSS file for the TTF (CSS class names have changed in 1.5.3)
+        $this->createCSSFile((array)$this->font_files);
     }
 
 }
