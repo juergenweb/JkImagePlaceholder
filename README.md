@@ -359,6 +359,26 @@ The tests run automatically on GitHub for PHP 8.1 to 8.4 (.github/workflows/test
 
 The development files (tests, phpunit.xml, composer.json, .github) are not part of the downloaded module (see .gitattributes).
 
+## Credits and third-party licenses
+
+The module itself is licensed under the MIT license (see LICENSE).
+
+### Fonts shipped with this module
+- [Fjalla One](https://fonts.google.com/specimen/Fjalla+One) - Copyright (c) 2012 Sorkin Type Co, SIL Open Font License 1.1 (fonts/OFL FjallaOne-Regular.txt)
+- [Lobster](https://github.com/impallari/The-Lobster-Font) - Copyright 2010 The Lobster Project Authors, SIL Open Font License 1.1 (fonts/OFL Lobster.txt)
+
+### Icons shown in the images of this README
+The icon fonts are not part of this module - they are only shown as examples.
+- [Font Awesome 4.7](https://fontawesome.com/v4/) by Dave Gandy - font: SIL Open Font License 1.1 (shipped with ProcessWire)
+- [Font Awesome 6 Free](https://fontawesome.com) by Fonticons, Inc. - icons: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), font: SIL Open Font License 1.1
+- [Tabler Icons](https://tabler.io/icons) by Paweł Kuna - MIT license
+- [Remix Icon](https://remixicon.com) by Remix Design - Apache License 2.0 up to version 4.8, since version 4.9.0 the
+  Remix Icon License v1.0. The new license allows free use in websites and commercial projects, but has some restrictions
+  (fe the icons must not be used as logo or sold as an icon pack). Please check the license of the icon font you use.
+
+### Icon fonts used by you
+If you upload or use other icon fonts or images, please make sure that their license allows the use on your website.
+
 ## Multi-language
 
 This module includes the German translation file (languages/de.csv).

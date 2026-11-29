@@ -8,7 +8,8 @@ namespace ProcessWire;
  * JKImagePlaceholder
  *
  * @author Jürgen K.
- * @copyright Copyright (c) 2023
+ * @copyright Copyright (c) 2021-2026 Jürgen K.
+ * @license MIT (see LICENSE)
  * @see http://www.processwire.com
  */
 

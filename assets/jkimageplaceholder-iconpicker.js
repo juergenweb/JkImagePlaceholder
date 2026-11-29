@@ -3,6 +3,8 @@
  * Shows all icons of the selected icon font in a grid - an icon can be selected by click.
  * Shows the uploaded images for the image icon as thumbnails - an image can be selected by click.
  * Connects the color picker of the browser with the (hidden) color fields.
+ *
+ * @license MIT (see LICENSE)
  */
 (function () {
     'use strict';
